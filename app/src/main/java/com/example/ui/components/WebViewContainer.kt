@@ -25,6 +25,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -190,8 +191,10 @@ fun WebViewContainer(
     }
   }
 
-  LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-    webViewRef?.onPause()
+  LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+    if (pendingFileCallback == null) {
+      webViewRef?.onPause()
+    }
   }
 
   LaunchedEffect(isPaused, webViewRef) {
@@ -267,13 +270,14 @@ fun WebViewContainer(
           }
         }
 
-        WebView(viewContext).apply {
-          val webView = this
-          layoutParams =
-            ViewGroup.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT,
-              ViewGroup.LayoutParams.MATCH_PARENT,
-            )
+        val createdWebView =
+          WebView(viewContext).apply {
+            val webView = this
+            layoutParams =
+              FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+              )
           mobileUserAgent = settings.userAgentString
           configureWebSettings(webView, isDesktopMode)
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -492,7 +496,27 @@ fun WebViewContainer(
                 val mimeTypes = normalizeAcceptTypes(fileChooserParams.acceptTypes)
                 val isMultiple =
                   fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                val openedPrimary =
+
+                val getContentIntent =
+                  Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
+                    if (mimeTypes.size > 1 && !mimeTypes.contains("*/*")) {
+                      putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+                    }
+                    if (isMultiple) {
+                      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                  }
+
+                val openedGetContent =
+                  runCatching {
+                    fallbackWebFileLauncher.launch(Intent.createChooser(getContentIntent, null))
+                    true
+                  }.getOrDefault(false)
+                if (openedGetContent) return true
+
+                val openedDocumentFallback =
                   runCatching {
                     if (isMultiple) {
                       multiFileLauncher.launch(mimeTypes)
@@ -501,22 +525,11 @@ fun WebViewContainer(
                     }
                     true
                   }.getOrDefault(false)
-                if (openedPrimary) return true
+                if (openedDocumentFallback) return true
 
-                val fallbackIntent =
-                  Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    if (isMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                  }
-                return try {
-                  fallbackWebFileLauncher.launch(fallbackIntent)
-                  true
-                } catch (_: Exception) {
-                  runCatching { pendingFileCallback?.onReceiveValue(null) }
-                  pendingFileCallback = null
-                  false
-                }
+                runCatching { pendingFileCallback?.onReceiveValue(null) }
+                pendingFileCallback = null
+                return false
               }
             }
 
@@ -575,6 +588,14 @@ fun WebViewContainer(
           webViewRef = this
           onWebViewReady(this)
           loadUrl(url)
+        }
+        FrameLayout(viewContext).apply {
+          layoutParams =
+            ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+          addView(createdWebView)
         }
       },
     )
@@ -774,7 +795,7 @@ private fun configureWebSettings(webView: WebView, isDesktopMode: Boolean) {
     domStorageEnabled = true
     databaseEnabled = true
     javaScriptCanOpenWindowsAutomatically = true
-    setSupportMultipleWindows(true)
+    setSupportMultipleWindows(false)
     useWideViewPort = true
     loadWithOverviewMode = true
     setSupportZoom(true)
