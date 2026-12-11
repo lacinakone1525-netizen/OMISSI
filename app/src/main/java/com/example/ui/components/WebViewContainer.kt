@@ -509,12 +509,20 @@ fun WebViewContainer(
                     }
                   }
 
-                val openedGetContent =
+                val chooserTitle = context.getString(R.string.file_chooser_title)
+                val openedChooser =
                   runCatching {
-                    fallbackWebFileLauncher.launch(Intent.createChooser(getContentIntent, null))
+                    fallbackWebFileLauncher.launch(Intent.createChooser(getContentIntent, chooserTitle))
                     true
                   }.getOrDefault(false)
-                if (openedGetContent) return true
+                if (openedChooser) return true
+
+                val openedDirectGetContent =
+                  runCatching {
+                    fallbackWebFileLauncher.launch(getContentIntent)
+                    true
+                  }.getOrDefault(false)
+                if (openedDirectGetContent) return true
 
                 val openedDocumentFallback =
                   runCatching {

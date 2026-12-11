@@ -112,4 +112,6 @@
     <string name="nav_vault_short">Coffre</string>
     <string name="nav_apps_short">Apps</string>
     <string name="app_version_footer">OMISSI v%1$s · Conçu par KONE LACINA</string>
+    <string name="file_chooser_title">Choisir un fichier</string>
+    <string name="file_chooser_unavailable">Aucun sélecteur de fichiers trouvé sur ce téléphone</string>
 </resources>
