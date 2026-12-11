@@ -1,0 +1,602 @@
+package com.example.ui.components
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Message
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.R
+import com.example.ui.WebAppUiState
+
+private const val DESKTOP_USER_AGENT =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+private sealed interface PendingJsDialog {
+  data class Alert(val message: String, val result: JsResult) : PendingJsDialog
+
+  data class Confirm(val message: String, val result: JsResult) : PendingJsDialog
+
+  data class Prompt(
+    val message: String,
+    val defaultValue: String,
+    val result: JsPromptResult,
+  ) : PendingJsDialog
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebViewContainer(
+  url: String,
+  isDesktopMode: Boolean,
+  canGoBack: Boolean,
+  webViewGeneration: Int = 0,
+  onWebViewReady: (WebView) -> Unit,
+  onProgressChanged: (Int) -> Unit,
+  onPageStarted: (url: String?, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+  onPageFinished: (url: String?, title: String?, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+  onNavigationStateChanged: (canGoBack: Boolean, canGoForward: Boolean) -> Unit,
+  onTitleReceived: (String?) -> Unit,
+  onMainFrameError: (errorCode: Int, description: String, failingUrl: String) -> Unit,
+  onExternalNavigationFailed: () -> Unit,
+  onDownloadTriggered: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+  var pendingJsDialog by remember { mutableStateOf<PendingJsDialog?>(null) }
+  var mobileUserAgent by remember { mutableStateOf<String?>(null) }
+  var appliedDesktopMode by remember(webViewGeneration) { mutableStateOf<Boolean?>(null) }
+
+  val latestOnProgressChanged by rememberUpdatedState(onProgressChanged)
+  val latestOnPageStarted by rememberUpdatedState(onPageStarted)
+  val latestOnPageFinished by rememberUpdatedState(onPageFinished)
+  val latestOnNavigationStateChanged by rememberUpdatedState(onNavigationStateChanged)
+  val latestOnTitleReceived by rememberUpdatedState(onTitleReceived)
+  val latestOnMainFrameError by rememberUpdatedState(onMainFrameError)
+  val latestOnExternalNavigationFailed by rememberUpdatedState(onExternalNavigationFailed)
+  val latestOnDownloadTriggered by rememberUpdatedState(onDownloadTriggered)
+
+  val singleFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      pendingFileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+      pendingFileCallback = null
+    }
+
+  val multiFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      pendingFileCallback?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+      pendingFileCallback = null
+    }
+
+  BackHandler(enabled = canGoBack) {
+    webViewRef?.let { webView ->
+      if (webView.canGoBack()) {
+        webView.goBack()
+      }
+    }
+  }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    webViewRef?.apply {
+      onResume()
+      resumeTimers()
+    }
+  }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+    webViewRef?.onPause()
+  }
+
+  LaunchedEffect(isDesktopMode, webViewRef) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (appliedDesktopMode == null) {
+      appliedDesktopMode = isDesktopMode
+      val baseUa = mobileUserAgent ?: webView.settings.userAgentString
+      mobileUserAgent = baseUa
+      webView.settings.userAgentString = if (isDesktopMode) DESKTOP_USER_AGENT else baseUa
+    } else if (appliedDesktopMode != isDesktopMode) {
+      appliedDesktopMode = isDesktopMode
+      val baseUa = mobileUserAgent ?: webView.settings.userAgentString
+      webView.settings.userAgentString = if (isDesktopMode) DESKTOP_USER_AGENT else baseUa
+      webView.reload()
+    }
+  }
+
+  DisposableEffect(webViewGeneration) {
+    onDispose {
+      pendingFileCallback?.onReceiveValue(null)
+      pendingFileCallback = null
+      when (val dialog = pendingJsDialog) {
+        is PendingJsDialog.Alert -> dialog.result.cancel()
+        is PendingJsDialog.Confirm -> dialog.result.cancel()
+        is PendingJsDialog.Prompt -> dialog.result.cancel()
+        null -> Unit
+      }
+      pendingJsDialog = null
+      webViewRef?.apply {
+        stopLoading()
+        destroy()
+      }
+      webViewRef = null
+    }
+  }
+
+  key(webViewGeneration) {
+    AndroidView(
+      modifier = modifier,
+      factory = { context ->
+        WebView(context).apply {
+          val webView = this
+          layoutParams =
+            ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+          mobileUserAgent = settings.userAgentString
+          configureWebSettings(webView, isDesktopMode)
+          CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+          }
+
+          webViewClient =
+            object : WebViewClient() {
+              override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+              ): Boolean {
+                val targetUri = request.url ?: return false
+                return handleUriNavigation(
+                  context = context,
+                  webView = view,
+                  targetUri = targetUri,
+                  isForMainFrame = request.isForMainFrame,
+                  loadDirectlyInWebView = false,
+                  onExternalFailed = latestOnExternalNavigationFailed,
+                )
+              }
+
+              override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                latestOnPageStarted(url, view.canGoBack(), view.canGoForward())
+              }
+
+              override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                latestOnPageFinished(url, view.title, view.canGoBack(), view.canGoForward())
+              }
+
+              override fun doUpdateVisitedHistory(
+                view: WebView,
+                url: String?,
+                isReload: Boolean,
+              ) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                latestOnNavigationStateChanged(view.canGoBack(), view.canGoForward())
+              }
+
+              override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+              ) {
+                super.onReceivedError(view, request, error)
+                if (!request.isForMainFrame) return
+                if (error.errorCode == ERROR_UNKNOWN) return
+                val desc = error.description?.toString().orEmpty()
+                if (desc.contains("ERR_ABORTED", ignoreCase = true)) return
+                latestOnMainFrameError(
+                  error.errorCode,
+                  desc.ifBlank { "Network error" },
+                  request.url?.toString().orEmpty(),
+                )
+              }
+
+              override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+              ): Boolean {
+                latestOnMainFrameError(
+                  -1,
+                  "Renderer restarted",
+                  view.url.orEmpty(),
+                )
+                return true
+              }
+            }
+
+          webChromeClient =
+            object : WebChromeClient() {
+              override fun onProgressChanged(view: WebView, newProgress: Int) {
+                latestOnProgressChanged(newProgress)
+              }
+
+              override fun onReceivedTitle(view: WebView, title: String?) {
+                latestOnTitleReceived(title)
+              }
+
+              override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?,
+              ): Boolean {
+                val hitExtra = view.hitTestResult.extra
+                if (!hitExtra.isNullOrBlank()) {
+                  val parsed = Uri.parse(hitExtra)
+                  handleUriNavigation(
+                    context = context,
+                    webView = view,
+                    targetUri = parsed,
+                    isForMainFrame = true,
+                    loadDirectlyInWebView = true,
+                    onExternalFailed = latestOnExternalNavigationFailed,
+                  )
+                  return false
+                }
+
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val popupBridge = WebView(context)
+                popupBridge.webViewClient =
+                  object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                      popupView: WebView,
+                      request: WebResourceRequest,
+                    ): Boolean {
+                      request.url?.let { targetUri ->
+                        handleUriNavigation(
+                          context = context,
+                          webView = view,
+                          targetUri = targetUri,
+                          isForMainFrame = true,
+                          loadDirectlyInWebView = true,
+                          onExternalFailed = latestOnExternalNavigationFailed,
+                        )
+                      }
+                      popupBridge.destroy()
+                      return true
+                    }
+                  }
+                transport.webView = popupBridge
+                resultMsg.sendToTarget()
+                return true
+              }
+
+              override fun onJsAlert(
+                view: WebView,
+                url: String?,
+                message: String?,
+                result: JsResult,
+              ): Boolean {
+                pendingJsDialog = PendingJsDialog.Alert(message.orEmpty(), result)
+                return true
+              }
+
+              override fun onJsConfirm(
+                view: WebView,
+                url: String?,
+                message: String?,
+                result: JsResult,
+              ): Boolean {
+                pendingJsDialog = PendingJsDialog.Confirm(message.orEmpty(), result)
+                return true
+              }
+
+              override fun onJsPrompt(
+                view: WebView,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult,
+              ): Boolean {
+                pendingJsDialog =
+                  PendingJsDialog.Prompt(
+                    message = message.orEmpty(),
+                    defaultValue = defaultValue.orEmpty(),
+                    result = result,
+                  )
+                return true
+              }
+
+              override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+              ): Boolean {
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+                val mimeTypes = normalizeAcceptTypes(fileChooserParams.acceptTypes)
+                val isMultiple =
+                  fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                return try {
+                  if (isMultiple) {
+                    multiFileLauncher.launch(mimeTypes)
+                  } else {
+                    singleFileLauncher.launch(mimeTypes)
+                  }
+                  true
+                } catch (_: ActivityNotFoundException) {
+                  pendingFileCallback?.onReceiveValue(null)
+                  pendingFileCallback = null
+                  false
+                }
+              }
+            }
+
+          setDownloadListener { downloadUrl, _, _, _, _ ->
+            if (!downloadUrl.isNullOrBlank()) {
+              val uri = Uri.parse(downloadUrl)
+              val scheme = uri.scheme?.lowercase().orEmpty()
+              if (scheme == "http" || scheme == "https") {
+                openExternalUri(context, uri, latestOnExternalNavigationFailed)
+                latestOnDownloadTriggered(downloadUrl)
+              }
+            }
+          }
+
+          webViewRef = this
+          onWebViewReady(this)
+          loadUrl(url)
+        }
+      },
+    )
+  }
+
+  when (val dialog = pendingJsDialog) {
+    is PendingJsDialog.Alert -> {
+      AlertDialog(
+        onDismissRequest = {
+          dialog.result.confirm()
+          pendingJsDialog = null
+        },
+        text = { Text(text = dialog.message) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              dialog.result.confirm()
+              pendingJsDialog = null
+            },
+            modifier = Modifier.testTag("js_alert_confirm_button"),
+          ) {
+            Text(text = stringResource(R.string.action_ok))
+          }
+        },
+      )
+    }
+
+    is PendingJsDialog.Confirm -> {
+      AlertDialog(
+        onDismissRequest = {
+          dialog.result.cancel()
+          pendingJsDialog = null
+        },
+        text = { Text(text = dialog.message) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              dialog.result.confirm()
+              pendingJsDialog = null
+            },
+            modifier = Modifier.testTag("js_confirm_ok_button"),
+          ) {
+            Text(text = stringResource(R.string.action_ok))
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = {
+              dialog.result.cancel()
+              pendingJsDialog = null
+            },
+            modifier = Modifier.testTag("js_confirm_cancel_button"),
+          ) {
+            Text(text = stringResource(R.string.action_cancel))
+          }
+        },
+      )
+    }
+
+    is PendingJsDialog.Prompt -> {
+      var inputText by remember(dialog) { mutableStateOf(dialog.defaultValue) }
+      AlertDialog(
+        onDismissRequest = {
+          dialog.result.cancel()
+          pendingJsDialog = null
+        },
+        title = { if (dialog.message.isNotBlank()) Text(text = dialog.message) },
+        text = {
+          OutlinedTextField(
+            value = inputText,
+            onValueChange = { inputText = it },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("js_prompt_input"),
+          )
+        },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              dialog.result.confirm(inputText)
+              pendingJsDialog = null
+            },
+            modifier = Modifier.testTag("js_prompt_ok_button"),
+          ) {
+            Text(text = stringResource(R.string.action_ok))
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = {
+              dialog.result.cancel()
+              pendingJsDialog = null
+            },
+            modifier = Modifier.testTag("js_prompt_cancel_button"),
+          ) {
+            Text(text = stringResource(R.string.action_cancel))
+          }
+        },
+      )
+    }
+
+    null -> Unit
+  }
+}
+
+private fun isAllowedHost(host: String): Boolean {
+  val normalized = host.lowercase()
+  return normalized == WebAppUiState.ALLOWED_HOST ||
+    normalized.endsWith(".${WebAppUiState.ALLOWED_HOST}")
+}
+
+private fun handleUriNavigation(
+  context: Context,
+  webView: WebView,
+  targetUri: Uri,
+  isForMainFrame: Boolean,
+  loadDirectlyInWebView: Boolean,
+  onExternalFailed: () -> Unit,
+): Boolean {
+  val scheme = targetUri.scheme?.lowercase().orEmpty()
+  when (scheme) {
+    "about", "javascript", "blob", "data" -> return false
+    "http", "https" -> {
+      val host = targetUri.host.orEmpty()
+      if (isAllowedHost(host)) {
+        if (loadDirectlyInWebView) {
+          webView.loadUrl(targetUri.toString())
+        }
+        return false
+      }
+      if (isForMainFrame) {
+        openExternalUri(context, targetUri, onExternalFailed)
+        return true
+      }
+      return false
+    }
+    "intent" -> {
+      try {
+        val intent = Intent.parseUri(targetUri.toString(), Intent.URI_INTENT_SCHEME)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+          context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+          val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+          if (!fallbackUrl.isNullOrBlank()) {
+            val fallbackUri = Uri.parse(fallbackUrl)
+            if (isAllowedHost(fallbackUri.host.orEmpty())) {
+              webView.loadUrl(fallbackUrl)
+            } else {
+              openExternalUri(context, fallbackUri, onExternalFailed)
+            }
+          } else {
+            onExternalFailed()
+          }
+        }
+      } catch (_: Exception) {
+        onExternalFailed()
+      }
+      return true
+    }
+    else -> {
+      openExternalUri(context, targetUri, onExternalFailed)
+      return true
+    }
+  }
+}
+
+private fun normalizeAcceptTypes(acceptTypes: Array<String>?): Array<String> {
+  if (acceptTypes.isNullOrEmpty()) return arrayOf("*/*")
+  val mimeMap = MimeTypeMap.getSingleton()
+  val resolved =
+    acceptTypes
+      .flatMap { it.split(",") }
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .mapNotNull { token ->
+        when {
+          token.contains("/") -> token
+          token.startsWith(".") ->
+            mimeMap.getMimeTypeFromExtension(token.removePrefix(".").lowercase())
+          else -> null
+        }
+      }
+      .distinct()
+  return if (resolved.isNotEmpty()) resolved.toTypedArray() else arrayOf("*/*")
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun configureWebSettings(webView: WebView, isDesktopMode: Boolean) {
+  webView.settings.apply {
+    javaScriptEnabled = true
+    domStorageEnabled = true
+    databaseEnabled = true
+    javaScriptCanOpenWindowsAutomatically = true
+    setSupportMultipleWindows(true)
+    useWideViewPort = true
+    loadWithOverviewMode = true
+    setSupportZoom(true)
+    builtInZoomControls = true
+    displayZoomControls = false
+    mediaPlaybackRequiresUserGesture = false
+    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    allowFileAccess = false
+    allowContentAccess = true
+    cacheMode = WebSettings.LOAD_DEFAULT
+    if (isDesktopMode) {
+      userAgentString = DESKTOP_USER_AGENT
+    }
+  }
+}
+
+fun openExternalUri(
+  context: Context,
+  uri: Uri,
+  onFailed: () -> Unit,
+) {
+  val intent =
+    Intent(Intent.ACTION_VIEW, uri).apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+  try {
+    context.startActivity(intent)
+  } catch (_: ActivityNotFoundException) {
+    onFailed()
+  }
+}

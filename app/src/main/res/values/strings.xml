@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">OMISSI</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_forward">Navigate forward</string>
+    <string name="cd_refresh">Reload page</string>
+    <string name="cd_stop_loading">Stop loading</string>
+    <string name="cd_home">Return to home page</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_immersive_enter">Hide navigation bar</string>
+    <string name="cd_immersive_exit">Show navigation bar</string>
+    <string name="cd_offline_illustration">Connection lost illustration</string>
+    <string name="cd_splash_emblem">OMISSI app emblem</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_open_browser">Open in browser</string>
+    <string name="action_share">Share page</string>
+    <string name="action_clear_cache">Clear site cache</string>
+    <string name="action_copy_url">Copy link</string>
+    <string name="offline_title">You appear to be offline</string>
+    <string name="offline_subtitle">Check your internet connection and tap below to reconnect to OMISSI.</string>
+    <string name="error_title">Could not load page</string>
+    <string name="error_subtitle_format">We ran into a connection issue (%1$s). You can retry or open the page in your browser.</string>
+    <string name="loading_subtitle">Conçu par KONE LACINA</string>
+    <string name="author_signature">Conçu par KONE LACINA</string>
+    <string name="cache_cleared_message">Site cache cleared and reloaded</string>
+    <string name="url_copied_message">Link copied to clipboard</string>
+    <string name="share_chooser_title">Share link</string>
+    <string name="no_browser_message">No external app found to open this link</string>
+    <string name="download_started_message">Opening download in browser…</string>
+    <string name="offline_banner_label">Offline mode</string>
+    <string name="sheet_title">Site Controls</string>
+    <string name="immersive_mode_label">Fullscreen mode</string>
+    <string name="immersive_mode_subtitle">Hide bottom controls for edge-to-edge browsing</string>
+    <string name="desktop_mode_label">Desktop site</string>
+    <string name="desktop_mode_subtitle">Request desktop layout instead of mobile view</string>
+    <string name="action_ok">OK</string>
+    <string name="action_cancel">Cancel</string>
+</resources>
