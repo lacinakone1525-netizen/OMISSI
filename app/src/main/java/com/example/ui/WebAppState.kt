@@ -26,6 +26,7 @@ data class WebAppUiState(
   val loadState: WebPageLoadState = WebPageLoadState.InitialLoading,
   val showInitialSplash: Boolean = true,
   val webViewGeneration: Int = 0,
+  val isVaultMode: Boolean = false,
 ) {
   companion object {
     const val BASE_URL = "https://funny-basbousa-07e6fd.netlify.app/"

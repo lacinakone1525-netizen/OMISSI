@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.applet.qzfsdz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciRunNumber = providers.gradleProperty("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
+    val ciCommitSha = providers.gradleProperty("GITHUB_SHA").orNull?.take(7) ?: "local"
+    val buildEpochSec = providers.gradleProperty("BUILD_EPOCH_SECONDS").orNull?.toLongOrNull() ?: 0L
+    versionCode = if (ciRunNumber > 0) 100 + ciRunNumber else 1
+    versionName = if (ciRunNumber > 0) "1.0.$ciRunNumber" else "1.0"
+    buildConfigField("int", "CI_RUN_NUMBER", "$ciRunNumber")
+    buildConfigField("long", "BUILD_EPOCH_SECONDS", "${buildEpochSec}L")
+    buildConfigField("String", "BUILD_COMMIT_SHA", "\"$ciCommitSha\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -87,6 +93,7 @@ dependencies {
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.biometric)
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)

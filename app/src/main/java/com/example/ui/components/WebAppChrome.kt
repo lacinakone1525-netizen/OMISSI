@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.CloudOff
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -142,6 +144,7 @@ fun BottomControlBar(
   onForward: () -> Unit,
   onHome: () -> Unit,
   onRefreshOrStop: () -> Unit,
+  onOpenVault: () -> Unit,
   onOpenOptions: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -161,7 +164,7 @@ fun BottomControlBar(
       modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -211,6 +214,17 @@ fun BottomControlBar(
         }
 
         IconButton(
+          onClick = onOpenVault,
+          modifier = Modifier.size(48.dp).testTag("nav_vault_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            tint = AmberGold,
+            contentDescription = stringResource(R.string.cd_private_vault),
+          )
+        }
+
+        IconButton(
           onClick = onOpenOptions,
           modifier = Modifier.size(48.dp).testTag("more_options_button"),
         ) {
@@ -228,6 +242,7 @@ fun BottomControlBar(
 fun FloatingRestoreBarPill(
   visible: Boolean,
   onRestore: () -> Unit,
+  onOpenVault: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var offsetX by remember { mutableFloatStateOf(0f) }
@@ -252,19 +267,31 @@ fun FloatingRestoreBarPill(
         },
   ) {
     Surface(
-      shape = CircleShape,
-      color = MidnightNavy.copy(alpha = 0.88f),
+      shape = RoundedCornerShape(28.dp),
+      color = MidnightNavy.copy(alpha = 0.90f),
       contentColor = Color.White,
       shadowElevation = 6.dp,
     ) {
-      IconButton(
-        onClick = onRestore,
-        modifier = Modifier.size(48.dp).testTag("exit_immersive_button"),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.FullscreenExit,
-          contentDescription = stringResource(R.string.cd_immersive_exit),
-        )
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+          onClick = onOpenVault,
+          modifier = Modifier.size(48.dp).testTag("floating_vault_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            tint = AmberGold,
+            contentDescription = stringResource(R.string.cd_private_vault),
+          )
+        }
+        IconButton(
+          onClick = onRestore,
+          modifier = Modifier.size(48.dp).testTag("exit_immersive_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.FullscreenExit,
+            contentDescription = stringResource(R.string.cd_immersive_exit),
+          )
+        }
       }
     }
   }
@@ -444,6 +471,8 @@ fun SiteOptionsSheet(
   currentUrl: String,
   isImmersiveMode: Boolean,
   isDesktopMode: Boolean,
+  onOpenVault: () -> Unit,
+  onCheckUpdates: () -> Unit,
   onToggleImmersive: () -> Unit,
   onToggleDesktop: () -> Unit,
   onCopyUrl: () -> Unit,
@@ -479,6 +508,26 @@ fun SiteOptionsSheet(
       Spacer(modifier = Modifier.height(16.dp))
       HorizontalDivider()
       Spacer(modifier = Modifier.height(8.dp))
+
+      SheetActionItem(
+        icon = Icons.Filled.Lock,
+        label = stringResource(R.string.vault_title),
+        onClick = {
+          onDismiss()
+          onOpenVault()
+        },
+        testTag = "sheet_open_vault_button",
+      )
+
+      SheetActionItem(
+        icon = Icons.Outlined.SystemUpdate,
+        label = stringResource(R.string.action_check_updates),
+        onClick = {
+          onDismiss()
+          onCheckUpdates()
+        },
+        testTag = "sheet_check_updates_button",
+      )
 
       SheetToggleItem(
         icon = Icons.Outlined.Fullscreen,

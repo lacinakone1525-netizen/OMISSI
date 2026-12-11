@@ -12,7 +12,9 @@ import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -38,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.R
 import com.example.ui.WebAppUiState
+import java.lang.ref.WeakReference
 
 private const val DESKTOP_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -76,11 +80,14 @@ fun WebViewContainer(
   onTitleReceived: (String?) -> Unit,
   onMainFrameError: (errorCode: Int, description: String, failingUrl: String) -> Unit,
   onExternalNavigationFailed: () -> Unit,
-  onDownloadTriggered: (String) -> Unit,
+  onDownloadTriggered: (message: String, savedUri: Uri?, mimeType: String?) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val context = LocalContext.current
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+  var pendingSaveBytes by remember { mutableStateOf<ByteArray?>(null) }
+  var pendingSaveMime by remember { mutableStateOf("application/octet-stream") }
   var pendingJsDialog by remember { mutableStateOf<PendingJsDialog?>(null) }
   var mobileUserAgent by remember { mutableStateOf<String?>(null) }
   var appliedDesktopMode by remember(webViewGeneration) { mutableStateOf<Boolean?>(null) }
@@ -104,6 +111,37 @@ fun WebViewContainer(
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
       pendingFileCallback?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
       pendingFileCallback = null
+    }
+
+  val saveDocumentLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+      val bytes = pendingSaveBytes
+      val mime = pendingSaveMime
+      pendingSaveBytes = null
+      if (uri != null && bytes != null) {
+        val saved =
+          runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+              stream.write(bytes)
+              stream.flush()
+            }
+            true
+          }.getOrDefault(false)
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        if (saved) {
+          latestOnDownloadTriggered(
+            context.getString(R.string.download_saved_message, name),
+            uri,
+            resolveMimeType(name, mime),
+          )
+        } else {
+          latestOnDownloadTriggered(
+            context.getString(R.string.download_failed_message),
+            null,
+            null,
+          )
+        }
+      }
     }
 
   BackHandler(enabled = canGoBack) {
@@ -144,6 +182,7 @@ fun WebViewContainer(
     onDispose {
       pendingFileCallback?.onReceiveValue(null)
       pendingFileCallback = null
+      pendingSaveBytes = null
       when (val dialog = pendingJsDialog) {
         is PendingJsDialog.Alert -> dialog.result.cancel()
         is PendingJsDialog.Confirm -> dialog.result.cancel()
@@ -152,6 +191,7 @@ fun WebViewContainer(
       }
       pendingJsDialog = null
       webViewRef?.apply {
+        removeJavascriptInterface("AndroidDownloadBridge")
         stopLoading()
         destroy()
       }
@@ -162,8 +202,30 @@ fun WebViewContainer(
   key(webViewGeneration) {
     AndroidView(
       modifier = modifier,
-      factory = { context ->
-        WebView(context).apply {
+      factory = { viewContext ->
+        val weakRef = WeakReference(viewContext)
+        val saveBytesHandler: (String, String, ByteArray) -> Unit = { fileName, resolvedMime, bytes ->
+          val ctx = weakRef.get() ?: context
+          val finalMime = resolveMimeType(fileName, resolvedMime)
+          val savedUri = saveBytesToMediaStoreDownloads(ctx, fileName, finalMime, bytes)
+          if (savedUri != null) {
+            latestOnDownloadTriggered(
+              ctx.getString(R.string.download_saved_message, fileName),
+              savedUri,
+              finalMime,
+            )
+          } else {
+            pendingSaveBytes = bytes
+            pendingSaveMime = finalMime
+            runCatching { saveDocumentLauncher.launch(fileName) }
+              .onFailure {
+                pendingSaveBytes = null
+                latestOnDownloadTriggered(ctx.getString(R.string.download_failed_message), null, null)
+              }
+          }
+        }
+
+        WebView(viewContext).apply {
           val webView = this
           layoutParams =
             ViewGroup.LayoutParams(
@@ -176,6 +238,23 @@ fun WebViewContainer(
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
           }
+          addJavascriptInterface(
+            BlobDownloadBridge(
+              onDecoded = { fileName, mimeType, bytes ->
+                post { saveBytesHandler(fileName, mimeType, bytes) }
+              },
+              onError = {
+                post {
+                  latestOnDownloadTriggered(
+                    context.getString(R.string.download_failed_message),
+                    null,
+                    null,
+                  )
+                }
+              },
+            ),
+            "AndroidDownloadBridge",
+          )
 
           webViewClient =
             object : WebViewClient() {
@@ -336,6 +415,19 @@ fun WebViewContainer(
                 return true
               }
 
+              override fun onPermissionRequest(request: PermissionRequest) {
+                val allowed =
+                  request.resources.filter { res ->
+                    res == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID ||
+                      res == PermissionRequest.RESOURCE_MIDI_SYSEX
+                  }
+                if (allowed.isNotEmpty()) {
+                  request.grant(allowed.toTypedArray())
+                } else {
+                  request.deny()
+                }
+              }
+
               override fun onShowFileChooser(
                 webView: WebView,
                 filePathCallback: ValueCallback<Array<Uri>>,
@@ -361,13 +453,54 @@ fun WebViewContainer(
               }
             }
 
-          setDownloadListener { downloadUrl, _, _, _, _ ->
-            if (!downloadUrl.isNullOrBlank()) {
-              val uri = Uri.parse(downloadUrl)
-              val scheme = uri.scheme?.lowercase().orEmpty()
-              if (scheme == "http" || scheme == "https") {
-                openExternalUri(context, uri, latestOnExternalNavigationFailed)
-                latestOnDownloadTriggered(downloadUrl)
+          setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+            if (downloadUrl.isNullOrBlank()) return@setDownloadListener
+            val scheme = Uri.parse(downloadUrl).scheme?.lowercase().orEmpty()
+            val guessedName = URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+            when (scheme) {
+              "http", "https" -> {
+                val enqueuedName =
+                  enqueueHttpDownload(viewContext, downloadUrl, userAgent, contentDisposition, mimeType)
+                if (enqueuedName != null) {
+                  latestOnDownloadTriggered(
+                    viewContext.getString(R.string.download_saved_message, enqueuedName),
+                    null,
+                    null,
+                  )
+                } else {
+                  openExternalUri(viewContext, Uri.parse(downloadUrl), latestOnExternalNavigationFailed)
+                  latestOnDownloadTriggered(
+                    viewContext.getString(R.string.download_started_message),
+                    null,
+                    null,
+                  )
+                }
+              }
+              "data" -> {
+                val decoded =
+                  decodeDataUrl(downloadUrl, mimeType?.ifBlank { "application/octet-stream" } ?: "application/octet-stream")
+                if (decoded != null) {
+                  val (rawMime, bytes) = decoded
+                  val resolvedMime = resolveMimeType(guessedName, rawMime)
+                  val safeName = ensureFileExtension(guessedName, resolvedMime)
+                  saveBytesHandler(safeName, resolvedMime, bytes)
+                } else {
+                  latestOnDownloadTriggered(
+                    viewContext.getString(R.string.download_failed_message),
+                    null,
+                    null,
+                  )
+                }
+              }
+              "blob" -> {
+                evaluateJavascript(
+                  buildBlobFetchScript(
+                    blobUrl = downloadUrl,
+                    suggestedName = guessedName,
+                    mimeType = mimeType ?: "application/octet-stream",
+                  ),
+                  null,
+                )
               }
             }
           }
@@ -495,7 +628,13 @@ private fun handleUriNavigation(
 ): Boolean {
   val scheme = targetUri.scheme?.lowercase().orEmpty()
   when (scheme) {
-    "about", "javascript", "blob", "data" -> return false
+    "about", "javascript" -> return false
+    "blob", "data" -> {
+      if (loadDirectlyInWebView) {
+        webView.loadUrl(targetUri.toString())
+      }
+      return false
+    }
     "http", "https" -> {
       val host = targetUri.host.orEmpty()
       if (isAllowedHost(host)) {
@@ -575,7 +714,7 @@ private fun configureWebSettings(webView: WebView, isDesktopMode: Boolean) {
     builtInZoomControls = true
     displayZoomControls = false
     mediaPlaybackRequiresUserGesture = false
-    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
     allowFileAccess = false
     allowContentAccess = true
     cacheMode = WebSettings.LOAD_DEFAULT

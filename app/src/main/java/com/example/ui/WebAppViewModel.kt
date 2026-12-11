@@ -155,6 +155,14 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { state -> state.copy(isDesktopMode = next) }
   }
 
+  fun openVaultMode() {
+    _uiState.update { state -> state.copy(isVaultMode = true) }
+  }
+
+  fun closeVaultMode() {
+    _uiState.update { state -> state.copy(isVaultMode = false) }
+  }
+
   override fun onCleared() {
     super.onCleared()
     networkMonitor.dispose()

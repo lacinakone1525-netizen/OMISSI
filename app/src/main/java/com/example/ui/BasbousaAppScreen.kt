@@ -25,9 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,9 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.AppUpdateChecker
+import com.example.data.AppUpdateResult
 import com.example.ui.components.BottomControlBar
 import com.example.ui.components.FloatingRestoreBarPill
 import com.example.ui.components.OfflineOrErrorOverlay
@@ -49,6 +59,7 @@ import com.example.ui.components.SplashOverlay
 import com.example.ui.components.TopStatusStrip
 import com.example.ui.components.WebViewContainer
 import com.example.ui.components.openExternalUri
+import com.example.ui.vault.VaultScreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,12 +73,35 @@ fun BasbousaAppScreen(
 
   var webView by remember { mutableStateOf<WebView?>(null) }
   var showOptionsSheet by remember { mutableStateOf(false) }
+  var pendingUpdateDialog by remember { mutableStateOf<AppUpdateResult?>(null) }
+  var hasCheckedAppUpdateOnLaunch by remember { mutableStateOf(false) }
 
   val noBrowserMsg = context.getString(R.string.no_browser_message)
   val cacheClearedMsg = context.getString(R.string.cache_cleared_message)
   val urlCopiedMsg = context.getString(R.string.url_copied_message)
   val downloadStartedMsg = context.getString(R.string.download_started_message)
+  val openFileLabel = context.getString(R.string.action_open_file)
   val shareTitle = context.getString(R.string.share_chooser_title)
+
+  val showSavedFileSnackbar: (String, Uri?, String?) -> Unit = { message, savedUri, mimeType ->
+    scope.launch {
+      val result =
+        snackbarHostState.showSnackbar(
+          message = message.ifBlank { downloadStartedMsg },
+          actionLabel = if (savedUri != null) openFileLabel else null,
+          duration = SnackbarDuration.Long,
+        )
+      if (result == SnackbarResult.ActionPerformed && savedUri != null) {
+        val viewIntent =
+          Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(savedUri, mimeType ?: "*/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          }
+        runCatching { context.startActivity(viewIntent) }
+          .onFailure { snackbarHostState.showSnackbar(noBrowserMsg) }
+      }
+    }
+  }
 
   LaunchedEffect(uiState.showInitialSplash) {
     if (uiState.showInitialSplash) {
@@ -76,12 +110,39 @@ fun BasbousaAppScreen(
     }
   }
 
+  LaunchedEffect(uiState.isOnline) {
+    if (uiState.isOnline && !hasCheckedAppUpdateOnLaunch) {
+      hasCheckedAppUpdateOnLaunch = true
+      val releaseResult = AppUpdateChecker.checkAppReleaseUpdate(context)
+      if (releaseResult is AppUpdateResult.Available) {
+        pendingUpdateDialog = releaseResult
+      }
+    }
+  }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    if (uiState.isOnline) {
+      scope.launch {
+        val webCheck = AppUpdateChecker.checkWebSiteChanged(context, uiState.homeUrl)
+        if (webCheck.hasChanged) {
+          webView?.let { view ->
+            view.clearCache(false)
+            view.reload()
+          }
+          snackbarHostState.showSnackbar(
+            context.getString(R.string.update_web_refreshed_message)
+          )
+        }
+      }
+    }
+  }
+
   Scaffold(
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     contentWindowInsets = WindowInsets(0, 0, 0, 0),
     bottomBar = {
       AnimatedVisibility(
-        visible = !uiState.isImmersiveMode,
+        visible = !uiState.isImmersiveMode && !uiState.isVaultMode,
         enter = fadeIn() + slideInVertically { it },
         exit = fadeOut() + slideOutVertically { it },
       ) {
@@ -104,6 +165,7 @@ fun BasbousaAppScreen(
               view.reload()
             }
           },
+          onOpenVault = viewModel::openVaultMode,
           onOpenOptions = { showOptionsSheet = true },
         )
       }
@@ -140,7 +202,7 @@ fun BasbousaAppScreen(
           WebViewContainer(
             url = uiState.currentUrl.ifBlank { uiState.homeUrl },
             isDesktopMode = uiState.isDesktopMode,
-            canGoBack = uiState.canGoBack,
+            canGoBack = uiState.canGoBack && !uiState.isVaultMode,
             webViewGeneration = uiState.webViewGeneration,
             onWebViewReady = { webView = it },
             onProgressChanged = viewModel::onProgressChanged,
@@ -152,9 +214,7 @@ fun BasbousaAppScreen(
             onExternalNavigationFailed = {
               scope.launch { snackbarHostState.showSnackbar(noBrowserMsg) }
             },
-            onDownloadTriggered = {
-              scope.launch { snackbarHostState.showSnackbar(downloadStartedMsg) }
-            },
+            onDownloadTriggered = showSavedFileSnackbar,
             modifier = Modifier.fillMaxSize(),
           )
 
@@ -182,10 +242,28 @@ fun BasbousaAppScreen(
       }
 
       FloatingRestoreBarPill(
-        visible = uiState.isImmersiveMode && !uiState.showInitialSplash,
+        visible = uiState.isImmersiveMode && !uiState.showInitialSplash && !uiState.isVaultMode,
         onRestore = { viewModel.setImmersiveMode(false) },
+        onOpenVault = viewModel::openVaultMode,
         modifier = Modifier.align(Alignment.BottomEnd),
       )
+
+      AnimatedVisibility(
+        visible = uiState.isVaultMode,
+        enter = fadeIn() + slideInVertically { it / 6 },
+        exit = fadeOut() + slideOutVertically { it / 6 },
+      ) {
+        VaultScreen(
+          onBackToWeb = viewModel::closeVaultMode,
+          onShowMessage = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+          },
+          onShowDownloadSaved = { message, uri, mimeType ->
+            showSavedFileSnackbar(message, uri, mimeType)
+          },
+          modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+        )
+      }
 
       SplashOverlay(visible = uiState.showInitialSplash)
     }
@@ -197,6 +275,25 @@ fun BasbousaAppScreen(
       currentUrl = uiState.currentUrl,
       isImmersiveMode = uiState.isImmersiveMode,
       isDesktopMode = uiState.isDesktopMode,
+      onOpenVault = viewModel::openVaultMode,
+      onCheckUpdates = {
+        scope.launch {
+          snackbarHostState.showSnackbar(
+            message = context.getString(R.string.update_checking_message),
+            duration = SnackbarDuration.Short,
+          )
+        }
+        scope.launch {
+          val webCheck = AppUpdateChecker.checkWebSiteChanged(context, uiState.homeUrl)
+          if (webCheck.hasChanged) {
+            webView?.let { view ->
+              view.clearCache(false)
+              view.reload()
+            }
+          }
+          pendingUpdateDialog = AppUpdateChecker.checkAppReleaseUpdate(context)
+        }
+      },
       onToggleImmersive = viewModel::toggleImmersiveMode,
       onToggleDesktop = viewModel::toggleDesktopMode,
       onCopyUrl = {
@@ -226,5 +323,104 @@ fun BasbousaAppScreen(
       },
       onDismiss = { showOptionsSheet = false },
     )
+  }
+
+  pendingUpdateDialog?.let { updateResult ->
+    when (updateResult) {
+      is AppUpdateResult.Available -> {
+        AlertDialog(
+          onDismissRequest = { pendingUpdateDialog = null },
+          title = { Text(text = context.getString(R.string.update_available_title)) },
+          text = {
+            Text(
+              text =
+                context.getString(R.string.update_available_message, updateResult.versionLabel)
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                pendingUpdateDialog = null
+                openExternalUri(context, Uri.parse(updateResult.downloadUrl)) {
+                  scope.launch { snackbarHostState.showSnackbar(noBrowserMsg) }
+                }
+              },
+              modifier = Modifier.testTag("update_dialog_confirm_button"),
+            ) {
+              Text(text = context.getString(R.string.update_download_action))
+            }
+          },
+          dismissButton = {
+            TextButton(
+              onClick = { pendingUpdateDialog = null },
+              modifier = Modifier.testTag("update_dialog_dismiss_button"),
+            ) {
+              Text(text = context.getString(R.string.action_cancel))
+            }
+          },
+        )
+      }
+
+      is AppUpdateResult.UpToDate -> {
+        AlertDialog(
+          onDismissRequest = { pendingUpdateDialog = null },
+          title = { Text(text = context.getString(R.string.update_up_to_date_title)) },
+          text = {
+            Text(
+              text =
+                context.getString(
+                  R.string.update_up_to_date_message,
+                  updateResult.currentVersion,
+                )
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = { pendingUpdateDialog = null },
+              modifier = Modifier.testTag("update_dialog_confirm_button"),
+            ) {
+              Text(text = context.getString(R.string.action_ok))
+            }
+          },
+        )
+      }
+
+      is AppUpdateResult.PrivateOrUnavailable -> {
+        AlertDialog(
+          onDismissRequest = { pendingUpdateDialog = null },
+          title = {
+            Text(
+              text =
+                context.getString(
+                  R.string.update_open_github_title,
+                  updateResult.currentVersion,
+                )
+            )
+          },
+          text = { Text(text = context.getString(R.string.update_open_github_message)) },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                pendingUpdateDialog = null
+                openExternalUri(context, Uri.parse(updateResult.releasePageUrl)) {
+                  scope.launch { snackbarHostState.showSnackbar(noBrowserMsg) }
+                }
+              },
+              modifier = Modifier.testTag("update_dialog_confirm_button"),
+            ) {
+              Text(text = context.getString(R.string.update_open_github_action))
+            }
+          },
+          dismissButton = {
+            TextButton(
+              onClick = { pendingUpdateDialog = null },
+              modifier = Modifier.testTag("update_dialog_dismiss_button"),
+            ) {
+              Text(text = context.getString(R.string.action_cancel))
+            }
+          },
+        )
+      }
+    }
   }
 }
