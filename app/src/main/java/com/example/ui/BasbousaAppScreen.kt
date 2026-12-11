@@ -44,8 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -114,26 +112,10 @@ fun BasbousaAppScreen(
   LaunchedEffect(uiState.isOnline) {
     if (uiState.isOnline && !hasCheckedAppUpdateOnLaunch) {
       hasCheckedAppUpdateOnLaunch = true
+      AppUpdateChecker.checkWebSiteChanged(context, uiState.homeUrl)
       val releaseResult = AppUpdateChecker.checkAppReleaseUpdate(context)
       if (releaseResult is AppUpdateResult.Available) {
         pendingUpdateDialog = releaseResult
-      }
-    }
-  }
-
-  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-    if (uiState.isOnline) {
-      scope.launch {
-        val webCheck = AppUpdateChecker.checkWebSiteChanged(context, uiState.homeUrl)
-        if (webCheck.hasChanged) {
-          webView?.let { view ->
-            view.clearCache(false)
-            view.reload()
-          }
-          snackbarHostState.showSnackbar(
-            context.getString(R.string.update_web_refreshed_message)
-          )
-        }
       }
     }
   }

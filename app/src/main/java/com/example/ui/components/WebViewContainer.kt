@@ -107,7 +107,21 @@ fun WebViewContainer(
   val latestOnExternalNavigationFailed by rememberUpdatedState(onExternalNavigationFailed)
   val latestOnDownloadTriggered by rememberUpdatedState(onDownloadTriggered)
 
-  val webFileChooserLauncher =
+  val singleFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      val cb = pendingFileCallback
+      pendingFileCallback = null
+      runCatching { cb?.onReceiveValue(if (uri != null) arrayOf(uri) else null) }
+    }
+
+  val multiFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      val cb = pendingFileCallback
+      pendingFileCallback = null
+      runCatching { cb?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null) }
+    }
+
+  val fallbackWebFileLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
       val callback = pendingFileCallback
       pendingFileCallback = null
@@ -474,17 +488,25 @@ fun WebViewContainer(
                 val mimeTypes = normalizeAcceptTypes(fileChooserParams.acceptTypes)
                 val isMultiple =
                   fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                val baseIntent =
-                  runCatching { fileChooserParams.createIntent() }.getOrNull()?.apply {
-                    if (isMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                  } ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                val openedPrimary =
+                  runCatching {
+                    if (isMultiple) {
+                      multiFileLauncher.launch(mimeTypes)
+                    } else {
+                      singleFileLauncher.launch(mimeTypes)
+                    }
+                    true
+                  }.getOrDefault(false)
+                if (openedPrimary) return true
+
+                val fallbackIntent =
+                  Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
-                    if (mimeTypes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+                    type = "*/*"
                     if (isMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                   }
                 return try {
-                  webFileChooserLauncher.launch(Intent.createChooser(baseIntent, null))
+                  fallbackWebFileLauncher.launch(fallbackIntent)
                   true
                 } catch (_: Exception) {
                   runCatching { pendingFileCallback?.onReceiveValue(null) }

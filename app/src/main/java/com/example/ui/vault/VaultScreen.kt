@@ -213,7 +213,11 @@ fun VaultScreen(
           },
           onNeedSafFallback = { item ->
             pendingSafExportItem = item
-            exportSafLauncher.launch(item.displayName)
+            runCatching { exportSafLauncher.launch(item.displayName) }
+              .onFailure {
+                pendingSafExportItem = null
+                onShowMessage(context.getString(R.string.download_failed_message))
+              }
           },
         )
       },
@@ -476,7 +480,11 @@ fun VaultScreen(
                   },
                   onNeedSafFallback = { pendingItem ->
                     pendingSafExportItem = pendingItem
-                    exportSafLauncher.launch(pendingItem.displayName)
+                    runCatching { exportSafLauncher.launch(pendingItem.displayName) }
+                      .onFailure {
+                        pendingSafExportItem = null
+                        onShowMessage(context.getString(R.string.download_failed_message))
+                      }
                   },
                 )
               },
