@@ -176,7 +176,10 @@ private fun InstalledAppCard(
       value =
         withContext(Dispatchers.IO) {
           runCatching {
-            context.packageManager.getApplicationIcon(app.packageName).toBitmap().asImageBitmap()
+            context.packageManager
+              .getApplicationIcon(app.packageName)
+              .toBitmap(width = 96, height = 96)
+              .asImageBitmap()
           }.getOrNull()
         }
     }

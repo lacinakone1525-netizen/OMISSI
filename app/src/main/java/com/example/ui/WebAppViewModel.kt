@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.NetworkMonitor
+import com.example.ui.vault.VaultTab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +24,7 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
     MutableStateFlow(
       WebAppUiState(
         isOnline = networkMonitor.isOnline.value,
-        isImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE_MODE, true),
+        isImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE_MODE, false),
         isDesktopMode = prefs.getBoolean(KEY_DESKTOP_MODE, false),
       )
     )
@@ -188,8 +189,8 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { state -> state.copy(isDesktopMode = next) }
   }
 
-  fun openVaultMode() {
-    _uiState.update { state -> state.copy(isVaultMode = true) }
+  fun openVaultMode(initialTab: VaultTab = VaultTab.FILES) {
+    _uiState.update { state -> state.copy(isVaultMode = true, requestedVaultTab = initialTab) }
   }
 
   fun closeVaultMode() {
@@ -203,7 +204,7 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
 
   private companion object {
     const val PREFS_NAME = "basbousa_prefs"
-    const val KEY_IMMERSIVE_MODE = "immersive_mode"
+    const val KEY_IMMERSIVE_MODE = "immersive_mode_v2"
     const val KEY_DESKTOP_MODE = "desktop_mode"
   }
 }

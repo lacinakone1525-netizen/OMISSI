@@ -60,6 +60,7 @@ import com.example.ui.components.TopStatusStrip
 import com.example.ui.components.WebViewContainer
 import com.example.ui.components.openExternalUri
 import com.example.ui.vault.VaultScreen
+import com.example.ui.vault.VaultTab
 import kotlinx.coroutines.launch
 
 @Composable
@@ -148,14 +149,8 @@ fun BasbousaAppScreen(
       ) {
         BottomControlBar(
           canGoBack = uiState.canGoBack,
-          canGoForward = uiState.canGoForward,
           isLoading = uiState.isLoading,
           onBack = { webView?.takeIf { it.canGoBack() }?.goBack() },
-          onForward = { webView?.takeIf { it.canGoForward() }?.goForward() },
-          onHome = {
-            viewModel.onRetryRequested()
-            webView?.loadUrl(uiState.homeUrl)
-          },
           onRefreshOrStop = {
             val view = webView ?: return@BottomControlBar
             if (uiState.isLoading) {
@@ -165,7 +160,8 @@ fun BasbousaAppScreen(
               view.reload()
             }
           },
-          onOpenVault = viewModel::openVaultMode,
+          onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
+          onOpenApps = { viewModel.openVaultMode(VaultTab.APPS) },
           onOpenOptions = { showOptionsSheet = true },
         )
       }
@@ -246,7 +242,7 @@ fun BasbousaAppScreen(
       FloatingRestoreBarPill(
         visible = uiState.isImmersiveMode && !uiState.showInitialSplash && !uiState.isVaultMode,
         onRestore = { viewModel.setImmersiveMode(false) },
-        onOpenVault = viewModel::openVaultMode,
+        onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
         modifier = Modifier.align(Alignment.BottomEnd),
       )
 
@@ -256,6 +252,7 @@ fun BasbousaAppScreen(
         exit = fadeOut() + slideOutVertically { it / 6 },
       ) {
         VaultScreen(
+          initialTab = uiState.requestedVaultTab,
           onBackToWeb = viewModel::closeVaultMode,
           onShowMessage = { msg ->
             scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -277,7 +274,7 @@ fun BasbousaAppScreen(
       currentUrl = uiState.currentUrl,
       isImmersiveMode = uiState.isImmersiveMode,
       isDesktopMode = uiState.isDesktopMode,
-      onOpenVault = viewModel::openVaultMode,
+      onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
       onCheckUpdates = {
         scope.launch {
           snackbarHostState.showSnackbar(

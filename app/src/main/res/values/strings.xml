@@ -109,4 +109,7 @@
     <string name="update_open_github_title">Mises à jour OMISSI (%1$s)</string>
     <string name="update_open_github_message">Votre dépôt GitHub est privé : appuyez ci-dessous pour vérifier et télécharger le dernier fichier OMISSI.apk directement depuis GitHub.</string>
     <string name="update_open_github_action">Ouvrir sur GitHub</string>
+    <string name="nav_vault_short">Coffre</string>
+    <string name="nav_apps_short">Apps</string>
+    <string name="app_version_footer">OMISSI v%1$s · Conçu par KONE LACINA</string>
 </resources>

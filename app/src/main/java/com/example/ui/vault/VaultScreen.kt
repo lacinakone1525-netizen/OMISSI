@@ -99,6 +99,7 @@ import com.example.ui.theme.WarmCoral
 
 @Composable
 fun VaultScreen(
+  initialTab: VaultTab = VaultTab.FILES,
   onBackToWeb: () -> Unit,
   onShowMessage: (String) -> Unit,
   onShowDownloadSaved: (message: String, uri: Uri, mimeType: String) -> Unit,
@@ -110,6 +111,10 @@ fun VaultScreen(
   var pendingSafExportItem by remember { mutableStateOf<VaultItem?>(null) }
   var pendingDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
   var biometricAvailable by remember(context) { mutableStateOf(canUseBiometricUnlock(context)) }
+
+  LaunchedEffect(initialTab) {
+    viewModel.selectTab(initialTab)
+  }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
     biometricAvailable = canUseBiometricUnlock(context)
@@ -131,38 +136,35 @@ fun VaultScreen(
     }
   }
 
+  val importUrisSafe: (List<Uri>) -> Unit = { uris ->
+    if (uris.isNotEmpty()) {
+      viewModel.importUris(uris) { imported, total ->
+        val msg =
+          if (imported > 0) {
+            context.getString(R.string.vault_imported_count_format, imported)
+          } else if (total > 0) {
+            context.getString(R.string.vault_import_error)
+          } else {
+            ""
+          }
+        if (msg.isNotBlank()) onShowMessage(msg)
+      }
+    }
+  }
+
   val mediaPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-      if (uris.isNotEmpty()) {
-        viewModel.importUris(uris) { imported, total ->
-          val msg =
-            if (imported > 0) {
-              context.getString(R.string.vault_imported_count_format, imported)
-            } else if (total > 0) {
-              context.getString(R.string.vault_import_error)
-            } else {
-              ""
-            }
-          if (msg.isNotBlank()) onShowMessage(msg)
-        }
-      }
+      importUrisSafe(uris)
     }
 
   val filePickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-      if (uris.isNotEmpty()) {
-        viewModel.importUris(uris) { imported, total ->
-          val msg =
-            if (imported > 0) {
-              context.getString(R.string.vault_imported_count_format, imported)
-            } else if (total > 0) {
-              context.getString(R.string.vault_import_error)
-            } else {
-              ""
-            }
-          if (msg.isNotBlank()) onShowMessage(msg)
-        }
-      }
+      importUrisSafe(uris)
+    }
+
+  val fallbackContentPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+      importUrisSafe(uris)
     }
 
   val exportSafLauncher =
@@ -494,9 +496,14 @@ fun VaultScreen(
     ) {
       Button(
         onClick = {
-          mediaPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-          )
+          runCatching {
+            mediaPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            )
+          }.onFailure {
+            runCatching { fallbackContentPickerLauncher.launch("image/*") }
+              .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+          }
         },
         enabled = !uiState.isImporting,
         colors =
@@ -517,9 +524,14 @@ fun VaultScreen(
 
       OutlinedButton(
         onClick = {
-          filePickerLauncher.launch(
-            arrayOf("audio/*", "video/*", "image/*", "application/pdf", "*/*")
-          )
+          runCatching {
+            filePickerLauncher.launch(
+              arrayOf("audio/*", "video/*", "image/*", "application/pdf", "*/*")
+            )
+          }.onFailure {
+            runCatching { fallbackContentPickerLauncher.launch("*/*") }
+              .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+          }
         },
         enabled = !uiState.isImporting,
         modifier = Modifier.weight(1f).height(50.dp).testTag("vault_add_files_button"),

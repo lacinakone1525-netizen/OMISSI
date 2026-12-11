@@ -64,5 +64,9 @@ fun launchBiometricPrompt(
       .setConfirmationRequired(false)
       .build()
 
-  BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
+  runCatching {
+    BiometricPrompt(activity, executor, callback).authenticate(promptInfo)
+  }.onFailure { err ->
+    onError(err.localizedMessage ?: "Biometric unavailable")
+  }
 }

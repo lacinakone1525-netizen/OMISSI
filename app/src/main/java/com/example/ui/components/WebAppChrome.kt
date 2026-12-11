@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
@@ -80,10 +81,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.WebPageLoadState
 import com.example.ui.theme.AmberGold
@@ -138,13 +141,11 @@ fun TopStatusStrip(
 @Composable
 fun BottomControlBar(
   canGoBack: Boolean,
-  canGoForward: Boolean,
   isLoading: Boolean,
   onBack: () -> Unit,
-  onForward: () -> Unit,
-  onHome: () -> Unit,
   onRefreshOrStop: () -> Unit,
   onOpenVault: () -> Unit,
+  onOpenApps: () -> Unit,
   onOpenOptions: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -153,19 +154,19 @@ fun BottomControlBar(
       modifier
         .fillMaxWidth()
         .windowInsetsPadding(WindowInsets.navigationBars)
-        .padding(horizontal = 16.dp, vertical = 10.dp),
+        .padding(horizontal = 12.dp, vertical = 8.dp),
     contentAlignment = Alignment.Center,
   ) {
     Surface(
       shape = RoundedCornerShape(28.dp),
       tonalElevation = 6.dp,
       shadowElevation = 8.dp,
-      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-      modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+      modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         IconButton(
@@ -176,27 +177,6 @@ fun BottomControlBar(
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = stringResource(R.string.cd_back),
-          )
-        }
-
-        IconButton(
-          onClick = onForward,
-          enabled = canGoForward,
-          modifier = Modifier.size(48.dp).testTag("nav_forward_button"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = stringResource(R.string.cd_forward),
-          )
-        }
-
-        IconButton(
-          onClick = onHome,
-          modifier = Modifier.size(48.dp).testTag("nav_home_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Home,
-            contentDescription = stringResource(R.string.cd_home),
           )
         }
 
@@ -213,15 +193,64 @@ fun BottomControlBar(
           )
         }
 
-        IconButton(
-          onClick = onOpenVault,
-          modifier = Modifier.size(48.dp).testTag("nav_vault_button"),
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = MidnightNavy,
+          contentColor = Color.White,
+          modifier =
+            Modifier
+              .height(44.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .clickable(onClick = onOpenVault)
+              .testTag("nav_vault_button"),
         ) {
-          Icon(
-            imageVector = Icons.Filled.Lock,
-            tint = AmberGold,
-            contentDescription = stringResource(R.string.cd_private_vault),
-          )
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Lock,
+              tint = AmberGold,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = stringResource(R.string.nav_vault_short),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = AmberGold.copy(alpha = 0.22f),
+          contentColor = MidnightNavy,
+          modifier =
+            Modifier
+              .height(48.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .clickable(onClick = onOpenApps)
+              .testTag("nav_apps_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Apps,
+              tint = MidnightNavy,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = stringResource(R.string.nav_apps_short),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
         }
 
         IconButton(
@@ -596,7 +625,7 @@ fun SiteOptionsSheet(
 
       Spacer(modifier = Modifier.height(12.dp))
       Text(
-        text = stringResource(R.string.author_signature),
+        text = stringResource(R.string.app_version_footer, BuildConfig.VERSION_NAME),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -106,16 +107,25 @@ fun WebViewContainer(
   val latestOnExternalNavigationFailed by rememberUpdatedState(onExternalNavigationFailed)
   val latestOnDownloadTriggered by rememberUpdatedState(onDownloadTriggered)
 
-  val singleFileLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      pendingFileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+  val webFileChooserLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      val callback = pendingFileCallback
       pendingFileCallback = null
-    }
-
-  val multiFileLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-      pendingFileCallback?.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
-      pendingFileCallback = null
+      if (callback == null) return@rememberLauncherForActivityResult
+      val data = result.data
+      val uris =
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+          val clip = data.clipData
+          if (clip != null && clip.itemCount > 0) {
+            Array(clip.itemCount) { idx -> clip.getItemAt(idx).uri }
+          } else {
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+              ?: data.data?.let { arrayOf(it) }
+          }
+        } else {
+          null
+        }
+      runCatching { callback.onReceiveValue(uris) }
     }
 
   val saveDocumentLauncher =
@@ -459,20 +469,25 @@ fun WebViewContainer(
                 filePathCallback: ValueCallback<Array<Uri>>,
                 fileChooserParams: FileChooserParams,
               ): Boolean {
-                pendingFileCallback?.onReceiveValue(null)
+                runCatching { pendingFileCallback?.onReceiveValue(null) }
                 pendingFileCallback = filePathCallback
                 val mimeTypes = normalizeAcceptTypes(fileChooserParams.acceptTypes)
                 val isMultiple =
                   fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                return try {
-                  if (isMultiple) {
-                    multiFileLauncher.launch(mimeTypes)
-                  } else {
-                    singleFileLauncher.launch(mimeTypes)
+                val baseIntent =
+                  runCatching { fileChooserParams.createIntent() }.getOrNull()?.apply {
+                    if (isMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                  } ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
+                    if (mimeTypes.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
+                    if (isMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                   }
+                return try {
+                  webFileChooserLauncher.launch(Intent.createChooser(baseIntent, null))
                   true
-                } catch (_: ActivityNotFoundException) {
-                  pendingFileCallback?.onReceiveValue(null)
+                } catch (_: Exception) {
+                  runCatching { pendingFileCallback?.onReceiveValue(null) }
                   pendingFileCallback = null
                   false
                 }

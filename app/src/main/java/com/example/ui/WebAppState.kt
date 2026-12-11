@@ -1,5 +1,7 @@
 package com.example.ui
 
+import com.example.ui.vault.VaultTab
+
 sealed interface WebPageLoadState {
   data object InitialLoading : WebPageLoadState
 
@@ -21,12 +23,13 @@ data class WebAppUiState(
   val canGoBack: Boolean = false,
   val canGoForward: Boolean = false,
   val isOnline: Boolean = true,
-  val isImmersiveMode: Boolean = true,
+  val isImmersiveMode: Boolean = false,
   val isDesktopMode: Boolean = false,
   val loadState: WebPageLoadState = WebPageLoadState.InitialLoading,
   val showInitialSplash: Boolean = true,
   val webViewGeneration: Int = 0,
   val isVaultMode: Boolean = false,
+  val requestedVaultTab: VaultTab = VaultTab.FILES,
 ) {
   companion object {
     const val BASE_URL = "https://funny-basbousa-07e6fd.netlify.app/"
