@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Message
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
@@ -71,6 +73,7 @@ fun WebViewContainer(
   url: String,
   isDesktopMode: Boolean,
   canGoBack: Boolean,
+  isPaused: Boolean = false,
   webViewGeneration: Int = 0,
   onWebViewReady: (WebView) -> Unit,
   onProgressChanged: (Int) -> Unit,
@@ -79,6 +82,7 @@ fun WebViewContainer(
   onNavigationStateChanged: (canGoBack: Boolean, canGoForward: Boolean) -> Unit,
   onTitleReceived: (String?) -> Unit,
   onMainFrameError: (errorCode: Int, description: String, failingUrl: String) -> Unit,
+  onRendererProcessGone: (failingUrl: String) -> Unit,
   onExternalNavigationFailed: () -> Unit,
   onDownloadTriggered: (message: String, savedUri: Uri?, mimeType: String?) -> Unit,
   modifier: Modifier = Modifier,
@@ -98,6 +102,7 @@ fun WebViewContainer(
   val latestOnNavigationStateChanged by rememberUpdatedState(onNavigationStateChanged)
   val latestOnTitleReceived by rememberUpdatedState(onTitleReceived)
   val latestOnMainFrameError by rememberUpdatedState(onMainFrameError)
+  val latestOnRendererProcessGone by rememberUpdatedState(onRendererProcessGone)
   val latestOnExternalNavigationFailed by rememberUpdatedState(onExternalNavigationFailed)
   val latestOnDownloadTriggered by rememberUpdatedState(onDownloadTriggered)
 
@@ -153,14 +158,26 @@ fun WebViewContainer(
   }
 
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-    webViewRef?.apply {
-      onResume()
-      resumeTimers()
+    if (!isPaused) {
+      webViewRef?.apply {
+        onResume()
+        resumeTimers()
+      }
     }
   }
 
   LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
     webViewRef?.onPause()
+  }
+
+  LaunchedEffect(isPaused, webViewRef) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (isPaused) {
+      webView.onPause()
+    } else {
+      webView.onResume()
+      webView.resumeTimers()
+    }
   }
 
   LaunchedEffect(isDesktopMode, webViewRef) {
@@ -191,9 +208,10 @@ fun WebViewContainer(
       }
       pendingJsDialog = null
       webViewRef?.apply {
-        removeJavascriptInterface("AndroidDownloadBridge")
-        stopLoading()
-        destroy()
+        runCatching { removeJavascriptInterface("AndroidDownloadBridge") }
+        runCatching { stopLoading() }
+        runCatching { (parent as? ViewGroup)?.removeView(this) }
+        runCatching { destroy() }
       }
       webViewRef = null
     }
@@ -234,6 +252,9 @@ fun WebViewContainer(
             )
           mobileUserAgent = settings.userAgentString
           configureWebSettings(webView, isDesktopMode)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+          }
           CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
@@ -313,11 +334,16 @@ fun WebViewContainer(
                 view: WebView,
                 detail: RenderProcessGoneDetail,
               ): Boolean {
-                latestOnMainFrameError(
-                  -1,
-                  "Renderer restarted",
-                  view.url.orEmpty(),
-                )
+                val crashed =
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) detail.didCrash() else false
+                Log.w("WebViewContainer", "WebView renderer gone (didCrash=$crashed); recovering")
+                val lastUrl = view.url.orEmpty()
+                runCatching { (view.parent as? ViewGroup)?.removeView(view) }
+                runCatching { view.destroy() }
+                if (webViewRef === view) {
+                  webViewRef = null
+                }
+                latestOnRendererProcessGone(lastUrl)
                 return true
               }
             }

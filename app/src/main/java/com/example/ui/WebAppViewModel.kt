@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.NetworkMonitor
@@ -15,6 +16,8 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
   private val prefs =
     application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val networkMonitor = NetworkMonitor(application)
+  private var lastRendererCrashTimeMillis = 0L
+  private var recentRendererCrashCount = 0
 
   private val _uiState =
     MutableStateFlow(
@@ -119,6 +122,36 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
         showInitialSplash = false,
         loadState = WebPageLoadState.Error(errorCode, description, failingUrl),
       )
+    }
+  }
+
+  fun onRendererProcessGone(failingUrl: String) {
+    val now = SystemClock.elapsedRealtime()
+    if (now - lastRendererCrashTimeMillis < 15_000L) {
+      recentRendererCrashCount++
+    } else {
+      recentRendererCrashCount = 1
+    }
+    lastRendererCrashTimeMillis = now
+
+    if (recentRendererCrashCount <= 2) {
+      _uiState.update { state ->
+        state.copy(
+          currentUrl = failingUrl.ifBlank { state.currentUrl },
+          isLoading = true,
+          progress = 10,
+          loadState = WebPageLoadState.InitialLoading,
+          webViewGeneration = state.webViewGeneration + 1,
+        )
+      }
+    } else {
+      _uiState.update { state ->
+        state.copy(
+          isLoading = false,
+          showInitialSplash = false,
+          loadState = WebPageLoadState.Error(-1, "Renderer restarted", failingUrl),
+        )
+      }
     }
   }
 

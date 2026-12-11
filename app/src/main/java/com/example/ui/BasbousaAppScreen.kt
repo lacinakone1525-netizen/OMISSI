@@ -203,6 +203,7 @@ fun BasbousaAppScreen(
             url = uiState.currentUrl.ifBlank { uiState.homeUrl },
             isDesktopMode = uiState.isDesktopMode,
             canGoBack = uiState.canGoBack && !uiState.isVaultMode,
+            isPaused = uiState.isVaultMode,
             webViewGeneration = uiState.webViewGeneration,
             onWebViewReady = { webView = it },
             onProgressChanged = viewModel::onProgressChanged,
@@ -211,6 +212,7 @@ fun BasbousaAppScreen(
             onNavigationStateChanged = viewModel::onNavigationStateChanged,
             onTitleReceived = viewModel::onTitleReceived,
             onMainFrameError = viewModel::onMainFrameError,
+            onRendererProcessGone = viewModel::onRendererProcessGone,
             onExternalNavigationFailed = {
               scope.launch { snackbarHostState.showSnackbar(noBrowserMsg) }
             },
