@@ -277,7 +277,7 @@ fun WebViewContainer(
           mobileUserAgent = settings.userAgentString
           configureWebSettings(webView, isDesktopMode)
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+            runCatching { setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false) }
           }
           CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -388,8 +388,12 @@ fun WebViewContainer(
                 isUserGesture: Boolean,
                 resultMsg: Message?,
               ): Boolean {
-                val hitExtra = view.hitTestResult.extra
-                if (!hitExtra.isNullOrBlank()) {
+                val hitResult = view.hitTestResult
+                val hitExtra = hitResult.extra
+                val isAnchorHit =
+                  hitResult.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    hitResult.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                if (isAnchorHit && !hitExtra.isNullOrBlank()) {
                   val parsed = Uri.parse(hitExtra)
                   handleUriNavigation(
                     context = context,
@@ -749,7 +753,7 @@ private fun normalizeAcceptTypes(acceptTypes: Array<String>?): Array<String> {
   val resolved =
     acceptTypes
       .flatMap { it.split(",") }
-      .map { it.trim() }
+      .map { it.substringBefore(";").trim() }
       .filter { it.isNotEmpty() }
       .mapNotNull { token ->
         when {

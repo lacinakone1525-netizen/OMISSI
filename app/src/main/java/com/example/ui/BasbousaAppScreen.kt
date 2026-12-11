@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -74,6 +76,7 @@ fun BasbousaAppScreen(
   var showOptionsSheet by remember { mutableStateOf(false) }
   var pendingUpdateDialog by remember { mutableStateOf<AppUpdateResult?>(null) }
   var hasCheckedAppUpdateOnLaunch by remember { mutableStateOf(false) }
+  var lastReleaseCheckMillis by remember { mutableStateOf(0L) }
 
   val noBrowserMsg = context.getString(R.string.no_browser_message)
   val cacheClearedMsg = context.getString(R.string.cache_cleared_message)
@@ -112,10 +115,29 @@ fun BasbousaAppScreen(
   LaunchedEffect(uiState.isOnline) {
     if (uiState.isOnline && !hasCheckedAppUpdateOnLaunch) {
       hasCheckedAppUpdateOnLaunch = true
+      lastReleaseCheckMillis = android.os.SystemClock.elapsedRealtime()
       AppUpdateChecker.checkWebSiteChanged(context, uiState.homeUrl)
       val releaseResult = AppUpdateChecker.checkAppReleaseUpdate(context)
       if (releaseResult is AppUpdateResult.Available) {
         pendingUpdateDialog = releaseResult
+      }
+    }
+  }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (
+      uiState.isOnline &&
+        !uiState.isVaultMode &&
+        pendingUpdateDialog == null &&
+        now - lastReleaseCheckMillis >= 30_000L
+    ) {
+      lastReleaseCheckMillis = now
+      scope.launch {
+        val releaseResult = AppUpdateChecker.checkAppReleaseUpdate(context)
+        if (releaseResult is AppUpdateResult.Available) {
+          pendingUpdateDialog = releaseResult
+        }
       }
     }
   }

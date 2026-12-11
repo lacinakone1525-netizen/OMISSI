@@ -166,7 +166,7 @@ class VaultRepository(context: Context) {
           val current = readIndexLocked().toMutableList()
           for (uri in uris) {
             val rawName = queryDisplayName(uri) ?: "fichier_${System.currentTimeMillis()}"
-            val rawMime = resolver.getType(uri).orEmpty()
+            val rawMime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
             val resolvedMime = resolveMimeType(rawName, rawMime)
             val category = categoryForMime(resolvedMime, rawName)
             val id = UUID.randomUUID().toString()
@@ -200,7 +200,7 @@ class VaultRepository(context: Context) {
               runCatching { destFile.delete() }
             }
           }
-          writeIndexLocked(current)
+          runCatching { writeIndexLocked(current) }
           current.toList()
         }
       updatedList to importedCount

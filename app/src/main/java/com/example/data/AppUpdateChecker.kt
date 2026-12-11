@@ -196,6 +196,8 @@ object AppUpdateChecker {
           requestMethod = "GET"
           connectTimeout = 6000
           readTimeout = 6000
+          useCaches = false
+          setRequestProperty("Cache-Control", "no-cache")
           setRequestProperty("Accept", "application/vnd.github+json")
           setRequestProperty("User-Agent", "OMISSI-Android")
         }

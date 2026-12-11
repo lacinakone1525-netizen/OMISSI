@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.data.NetworkMonitor
 import com.example.ui.vault.VaultTab
@@ -13,19 +14,33 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class WebAppViewModel(application: Application) : AndroidViewModel(application) {
+class WebAppViewModel(
+  application: Application,
+  private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
   private val prefs =
     application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
   private val networkMonitor = NetworkMonitor(application)
   private var lastRendererCrashTimeMillis = 0L
   private var recentRendererCrashCount = 0
 
+  private val restoredUrl =
+    savedStateHandle.get<String>(STATE_CURRENT_URL)?.takeIf { it.isNotBlank() } ?: WebAppUiState.BASE_URL
+  private val restoredVaultMode = savedStateHandle.get<Boolean>(STATE_VAULT_MODE) ?: false
+  private val restoredVaultTab =
+    savedStateHandle.get<String>(STATE_VAULT_TAB)?.let { name ->
+      runCatching { VaultTab.valueOf(name) }.getOrNull()
+    } ?: VaultTab.FILES
+
   private val _uiState =
     MutableStateFlow(
       WebAppUiState(
+        currentUrl = restoredUrl,
         isOnline = networkMonitor.isOnline.value,
         isImmersiveMode = prefs.getBoolean(KEY_IMMERSIVE_MODE, false),
         isDesktopMode = prefs.getBoolean(KEY_DESKTOP_MODE, false),
+        isVaultMode = restoredVaultMode,
+        requestedVaultTab = restoredVaultTab,
       )
     )
   val uiState: StateFlow<WebAppUiState> = _uiState.asStateFlow()
@@ -63,6 +78,9 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun onPageStarted(url: String?, canGoBack: Boolean, canGoForward: Boolean) {
+    if (!url.isNullOrBlank()) {
+      savedStateHandle[STATE_CURRENT_URL] = url
+    }
     _uiState.update { state ->
       state.copy(
         currentUrl = url ?: state.currentUrl,
@@ -85,6 +103,9 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
     canGoBack: Boolean,
     canGoForward: Boolean,
   ) {
+    if (!url.isNullOrBlank()) {
+      savedStateHandle[STATE_CURRENT_URL] = url
+    }
     _uiState.update { state ->
       state.copy(
         currentUrl = url ?: state.currentUrl,
@@ -190,10 +211,13 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun openVaultMode(initialTab: VaultTab = VaultTab.FILES) {
+    savedStateHandle[STATE_VAULT_MODE] = true
+    savedStateHandle[STATE_VAULT_TAB] = initialTab.name
     _uiState.update { state -> state.copy(isVaultMode = true, requestedVaultTab = initialTab) }
   }
 
   fun closeVaultMode() {
+    savedStateHandle[STATE_VAULT_MODE] = false
     _uiState.update { state -> state.copy(isVaultMode = false) }
   }
 
@@ -206,5 +230,8 @@ class WebAppViewModel(application: Application) : AndroidViewModel(application) 
     const val PREFS_NAME = "basbousa_prefs"
     const val KEY_IMMERSIVE_MODE = "immersive_mode_v2"
     const val KEY_DESKTOP_MODE = "desktop_mode"
+    const val STATE_CURRENT_URL = "state_current_url"
+    const val STATE_VAULT_MODE = "state_vault_mode"
+    const val STATE_VAULT_TAB = "state_vault_tab"
   }
 }

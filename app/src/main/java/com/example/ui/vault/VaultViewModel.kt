@@ -3,6 +3,7 @@ package com.example.ui.vault
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.example.data.InstalledAppInfo
 import com.example.data.VaultCategory
@@ -53,14 +54,24 @@ data class VaultUiState(
   val isBiometricEnabled: Boolean = true,
 )
 
-class VaultViewModel(application: Application) : AndroidViewModel(application) {
+class VaultViewModel(
+  application: Application,
+  private val savedStateHandle: SavedStateHandle,
+) : AndroidViewModel(application) {
   private val repository = VaultRepository(application)
+
+  private val restoredUnlocked = savedStateHandle.get<Boolean>(STATE_VAULT_UNLOCKED) ?: false
+  private val restoredTab =
+    savedStateHandle.get<String>(STATE_VAULT_SELECTED_TAB)?.let { name ->
+      runCatching { VaultTab.valueOf(name) }.getOrNull()
+    } ?: VaultTab.FILES
 
   private val _uiState =
     MutableStateFlow(
       VaultUiState(
-        isUnlocked = false,
+        isUnlocked = restoredUnlocked && repository.hasPin(),
         pinStage = if (repository.hasPin()) PinStage.UNLOCK else PinStage.CREATE_FIRST,
+        selectedTab = restoredTab,
         pinnedPackages = repository.getPinnedAppPackages(),
         isBiometricEnabled = repository.isBiometricEnabled(),
       )
@@ -69,6 +80,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   init {
     refreshItems()
+    if (restoredTab == VaultTab.APPS) {
+      refreshInstalledApps()
+    }
   }
 
   fun refreshItems() {
@@ -80,6 +94,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectTab(tab: VaultTab) {
+    savedStateHandle[STATE_VAULT_SELECTED_TAB] = tab.name
     _uiState.update { it.copy(selectedTab = tab) }
     if (tab == VaultTab.APPS && _uiState.value.installedApps.isEmpty()) {
       refreshInstalledApps()
@@ -134,6 +149,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         if (nextPin == current.firstPinCandidate) {
           val wasChanging = current.isChangingPin
           repository.setPin(nextPin)
+          savedStateHandle[STATE_VAULT_UNLOCKED] = true
           _uiState.update {
             it.copy(
               isUnlocked = true,
@@ -158,6 +174,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
       }
       PinStage.UNLOCK -> {
         if (repository.verifyPin(nextPin)) {
+          savedStateHandle[STATE_VAULT_UNLOCKED] = true
           _uiState.update {
             it.copy(
               isUnlocked = true,
@@ -188,6 +205,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   fun unlockWithBiometric() {
     val current = _uiState.value
     if (current.pinStage != PinStage.UNLOCK || current.isChangingPin) return
+    savedStateHandle[STATE_VAULT_UNLOCKED] = true
     _uiState.update {
       it.copy(
         isUnlocked = true,
@@ -206,6 +224,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun lockVault() {
+    savedStateHandle[STATE_VAULT_UNLOCKED] = false
     _uiState.update { state ->
       state.copy(
         isUnlocked = false,
@@ -220,6 +239,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun startPinChange() {
+    savedStateHandle[STATE_VAULT_UNLOCKED] = false
     _uiState.update {
       it.copy(
         isUnlocked = false,
@@ -235,6 +255,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
   fun cancelPinChangeIfUnlocked() {
     if (_uiState.value.isChangingPin && repository.hasPin()) {
+      savedStateHandle[STATE_VAULT_UNLOCKED] = true
       _uiState.update {
         it.copy(
           isUnlocked = true,
@@ -314,5 +335,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
       val ok = repository.copyItemToUri(item, targetUri)
       onCompleted(ok)
     }
+  }
+
+  private companion object {
+    const val STATE_VAULT_UNLOCKED = "state_vault_unlocked"
+    const val STATE_VAULT_SELECTED_TAB = "state_vault_selected_tab"
   }
 }
