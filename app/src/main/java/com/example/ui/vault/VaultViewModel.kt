@@ -283,20 +283,28 @@ class VaultViewModel(
 
   fun resolveFile(item: VaultItem): File = repository.resolveFile(item)
 
-  fun importUris(uris: List<Uri>, onCompleted: (importedCount: Int, totalCount: Int) -> Unit) {
+  fun importUris(
+    uris: List<Uri>,
+    onCompleted: (importedCount: Int, totalCount: Int, failureReason: String?) -> Unit,
+  ) {
     if (uris.isEmpty()) return
     viewModelScope.launch {
       _uiState.update { it.copy(isImporting = true) }
-      val (updatedItems, count) = repository.importUris(uris)
-      val stats = repository.getStorageStats(updatedItems)
-      _uiState.update {
-        it.copy(
-          items = updatedItems,
-          storageStats = stats,
-          isImporting = false,
-        )
+      try {
+        val result = repository.importUrisDetailed(uris)
+        val stats = repository.getStorageStats(result.items)
+        _uiState.update {
+          it.copy(
+            items = result.items,
+            storageStats = stats,
+            isImporting = false,
+          )
+        }
+        onCompleted(result.importedCount, uris.size, result.failureReason)
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isImporting = false) }
+        onCompleted(0, uris.size, "${e.javaClass.simpleName}: ${e.message}")
       }
-      onCompleted(count, uris.size)
     }
   }
 

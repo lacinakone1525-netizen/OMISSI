@@ -497,6 +497,17 @@ fun WebViewContainer(
                 val isMultiple =
                   fileChooserParams.mode == FileChooserParams.MODE_OPEN_MULTIPLE
 
+                val openedDocumentPicker =
+                  runCatching {
+                    if (isMultiple) {
+                      multiFileLauncher.launch(mimeTypes)
+                    } else {
+                      singleFileLauncher.launch(mimeTypes)
+                    }
+                    true
+                  }.getOrDefault(false)
+                if (openedDocumentPicker) return true
+
                 val getContentIntent =
                   Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -523,17 +534,6 @@ fun WebViewContainer(
                     true
                   }.getOrDefault(false)
                 if (openedDirectGetContent) return true
-
-                val openedDocumentFallback =
-                  runCatching {
-                    if (isMultiple) {
-                      multiFileLauncher.launch(mimeTypes)
-                    } else {
-                      singleFileLauncher.launch(mimeTypes)
-                    }
-                    true
-                  }.getOrDefault(false)
-                if (openedDocumentFallback) return true
 
                 runCatching { pendingFileCallback?.onReceiveValue(null) }
                 pendingFileCallback = null
@@ -793,7 +793,8 @@ private fun normalizeAcceptTypes(acceptTypes: Array<String>?): Array<String> {
         }
       }
       .distinct()
-  return if (resolved.isNotEmpty()) resolved.toTypedArray() else arrayOf("*/*")
+  if (resolved.isEmpty() || resolved.contains("*/*")) return arrayOf("*/*")
+  return resolved.toTypedArray()
 }
 
 @SuppressLint("SetJavaScriptEnabled")

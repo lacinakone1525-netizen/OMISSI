@@ -94,6 +94,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.VaultCategory
 import com.example.data.VaultItem
@@ -142,14 +143,14 @@ fun VaultScreen(
 
   val importUrisSafe: (List<Uri>) -> Unit = { uris ->
     if (uris.isNotEmpty()) {
-      viewModel.importUris(uris) { imported, total ->
+      viewModel.importUris(uris) { imported, total, failureReason ->
         val msg =
-          if (imported > 0) {
-            context.getString(R.string.vault_imported_count_format, imported)
-          } else if (total > 0) {
-            context.getString(R.string.vault_import_error)
-          } else {
-            ""
+          when {
+            imported > 0 -> context.getString(R.string.vault_imported_count_format, imported)
+            total > 0 && !failureReason.isNullOrBlank() ->
+              "${context.getString(R.string.vault_import_error)} ($failureReason)"
+            total > 0 -> context.getString(R.string.vault_import_error)
+            else -> ""
           }
         if (msg.isNotBlank()) onShowMessage(msg)
       }
@@ -325,9 +326,11 @@ fun VaultScreen(
               color = Color.White,
             )
             Text(
-              text = stringResource(R.string.vault_subtitle),
+              text = "${stringResource(R.string.vault_subtitle)} · v${BuildConfig.VERSION_NAME}",
               style = MaterialTheme.typography.labelMedium,
               color = Color.White.copy(alpha = 0.72f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
 
@@ -532,7 +535,9 @@ fun VaultScreen(
     ) {
       Button(
         onClick = {
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+            ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)
+          ) {
             runCatching {
               mediaPickerLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)

@@ -77,4 +77,22 @@ class VaultRepositoryTest {
     repo.setBiometricEnabled(true)
     assertTrue(repo.isBiometricEnabled())
   }
+
+  @Test
+  fun `importUrisDetailed sanitizes filenames and reports failure reason on missing file`() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = VaultRepository(context)
+    val weirdDoc = File(context.cacheDir, "facture.v1.pdf").apply {
+      writeBytes(ByteArray(512) { 7 })
+    }
+    val okResult = repo.importUrisDetailed(listOf(Uri.fromFile(weirdDoc)))
+    assertEquals(1, okResult.importedCount)
+    assertEquals(null, okResult.failureReason)
+    assertTrue(repo.resolveFile(okResult.items.first()).exists())
+
+    val missingUri = Uri.parse("content://com.example.missing/nope/test.bin")
+    val failResult = repo.importUrisDetailed(listOf(missingUri))
+    assertEquals(0, failResult.importedCount)
+    assertTrue(!failResult.failureReason.isNullOrBlank())
+  }
 }

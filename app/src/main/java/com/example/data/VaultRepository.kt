@@ -54,6 +54,12 @@ data class InstalledAppInfo(
   val label: String,
 )
 
+data class VaultImportResult(
+  val items: List<VaultItem>,
+  val importedCount: Int,
+  val failureReason: String? = null,
+)
+
 class VaultRepository(context: Context) {
   private val appContext = context.applicationContext
   private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -208,10 +214,16 @@ class VaultRepository(context: Context) {
         .toList()
     }
 
-  suspend fun importUris(uris: List<Uri>): Pair<List<VaultItem>, Int> =
+  suspend fun importUris(uris: List<Uri>): Pair<List<VaultItem>, Int> {
+    val detailed = importUrisDetailed(uris)
+    return detailed.items to detailed.importedCount
+  }
+
+  suspend fun importUrisDetailed(uris: List<Uri>): VaultImportResult =
     withContext(Dispatchers.IO) {
       val resolver = appContext.contentResolver
       var importedCount = 0
+      var lastFailure: String? = null
       val updatedList =
         mutex.withLock {
           val current = readIndexLocked().toMutableList()
@@ -234,20 +246,29 @@ class VaultRepository(context: Context) {
               if (targetRoot.absolutePath == vaultDir.absolutePath) baseFileName
               else destFile.absolutePath
 
+            var streamFailure: String? = null
             val copiedBytes =
               runCatching {
-                openUriInputStream(uri)?.use { input ->
-                  val outStream =
-                    runCatching { FileOutputStream(destFile) }.getOrElse {
-                      destFile = File(vaultDir, baseFileName)
-                      storedName = baseFileName
-                      FileOutputStream(destFile)
+                val opened = openUriInputStreamWithReason(uri, resolvedMime)
+                val input = opened.first
+                if (input == null) {
+                  streamFailure = opened.second ?: "flux nul (${uri.scheme}/${uri.authority})"
+                  -1L
+                } else {
+                  input.use { src ->
+                    val outStream =
+                      runCatching { FileOutputStream(destFile) }.getOrElse {
+                        destFile = File(vaultDir, baseFileName)
+                        storedName = baseFileName
+                        FileOutputStream(destFile)
+                      }
+                    outStream.use { output ->
+                      src.copyTo(output, bufferSize = 65_536)
                     }
-                  outStream.use { output ->
-                    input.copyTo(output, bufferSize = 65_536)
                   }
-                } ?: -1L
+                }
               }.onFailure { err ->
+                streamFailure = "${err.javaClass.simpleName}: ${err.message ?: uri.authority}"
                 Log.w("VaultRepository", "Failed to import uri=$uri", err)
               }.getOrDefault(-1L)
 
@@ -265,13 +286,20 @@ class VaultRepository(context: Context) {
               current.add(0, item)
               importedCount++
             } else {
+              if (!streamFailure.isNullOrBlank()) {
+                lastFailure = streamFailure
+              }
               runCatching { destFile.delete() }
             }
           }
           runCatching { writeIndexLocked(current) }
           current.toList()
         }
-      updatedList to importedCount
+      VaultImportResult(
+        items = updatedList,
+        importedCount = importedCount,
+        failureReason = if (importedCount == 0) lastFailure else null,
+      )
     }
 
   suspend fun deleteItem(item: VaultItem): List<VaultItem> =
@@ -330,24 +358,44 @@ class VaultRepository(context: Context) {
       }.getOrDefault(false)
     }
 
-  private fun openUriInputStream(uri: Uri): java.io.InputStream? {
+  private fun openUriInputStreamWithReason(
+    uri: Uri,
+    mimeType: String,
+  ): Pair<java.io.InputStream?, String?> {
     val resolver = appContext.contentResolver
+    var lastErr: String? = null
     if (uri.scheme.equals("file", ignoreCase = true)) {
       val path = uri.path
       if (!path.isNullOrBlank()) {
         val file = File(path)
         if (file.exists() && file.canRead()) {
-          return runCatching { FileInputStream(file) }.getOrNull()
+          val stream = runCatching { FileInputStream(file) }
+            .onFailure { lastErr = "${it.javaClass.simpleName}: ${it.message}" }
+            .getOrNull()
+          if (stream != null) return stream to null
+        } else {
+          lastErr = "Accès fichier direct refusé (file://)"
         }
       }
     }
-    runCatching { resolver.openInputStream(uri) }.getOrNull()?.let { return it }
+    runCatching { resolver.openInputStream(uri) }
+      .onFailure { lastErr = "${it.javaClass.simpleName}: ${it.message}" }
+      .getOrNull()?.let { return it to null }
     runCatching { resolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }
-      .getOrNull()?.let { return it }
+      .onFailure { if (lastErr == null) lastErr = "${it.javaClass.simpleName}: ${it.message}" }
+      .getOrNull()?.let { return it to null }
     runCatching {
       resolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
-    }.getOrNull()?.let { return it }
-    return null
+    }
+      .onFailure { if (lastErr == null) lastErr = "${it.javaClass.simpleName}: ${it.message}" }
+      .getOrNull()?.let { return it to null }
+    runCatching {
+      val targetMime = mimeType.ifBlank { "*/*" }
+      resolver.openTypedAssetFileDescriptor(uri, targetMime, null)?.createInputStream()
+    }
+      .onFailure { if (lastErr == null) lastErr = "${it.javaClass.simpleName}: ${it.message}" }
+      .getOrNull()?.let { return it to null }
+    return null to (lastErr ?: "Flux inaccessible (${uri.scheme}/${uri.authority})")
   }
 
   private fun queryDisplayName(uri: Uri): String? {
