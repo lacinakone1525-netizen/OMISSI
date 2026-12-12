@@ -1,0 +1,66 @@
+{
+  "entities": {
+    "CloudItem": {
+      "title": "CloudItem",
+      "description": "An encrypted user-owned Cloud Space entry (note, link, compressed photo, or small document) stored strictly in Cloud Firestore without using phone storage.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid"
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title or filename (1 to 120 chars)"
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["NOTE", "LINK", "IMAGE", "DOCUMENT"],
+          "description": "Category of the cloud item"
+        },
+        "textContent": {
+          "type": "string",
+          "description": "Note body, URL, or text snippet (0 to 50000 chars)"
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the entry or attachment (0 to 120 chars)"
+        },
+        "contentBase64": {
+          "type": "string",
+          "description": "Optional Base64-encoded compressed image or small document payload (max 750000 chars); omitted when absent"
+        },
+        "byteSize": {
+          "type": "integer",
+          "description": "Payload size in bytes (0 to 1048576)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "itemType",
+        "textContent",
+        "mimeType",
+        "byteSize",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/cloud_items/{itemId}": {
+      "schema": { "$ref": "#/entities/CloudItem" },
+      "description": "User-scoped Cloud Space items owned strictly by userId"
+    }
+  }
+}

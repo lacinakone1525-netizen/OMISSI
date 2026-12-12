@@ -1,0 +1,79 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCloudItem(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.itemType is string &&
+             data.itemType in ['NOTE', 'LINK', 'IMAGE', 'DOCUMENT'] &&
+             data.textContent is string &&
+             data.textContent.size() <= 50000 &&
+             data.mimeType is string &&
+             data.mimeType.size() <= 120 &&
+             (!('contentBase64' in data) || (data.contentBase64 is string && data.contentBase64.size() <= 750000)) &&
+             data.byteSize is int &&
+             data.byteSize >= 0 &&
+             data.byteSize <= 1048576;
+    }
+
+    match /users/{userId}/cloud_items/{itemId} {
+      allow get: if isOwner(userId) && isValidId(itemId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(itemId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'itemType', 'textContent',
+                         'mimeType', 'byteSize', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'itemType', 'textContent',
+                         'mimeType', 'contentBase64', 'byteSize', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCloudItem(incoming(), userId) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(itemId) &&
+                       isValidCloudItem(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'textContent', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(itemId);
+    }
+  }
+}

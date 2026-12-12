@@ -30,6 +30,7 @@ enum class PinError {
 }
 
 enum class VaultTab {
+  CLOUD,
   FILES,
   APPS,
 }
@@ -41,7 +42,7 @@ data class VaultUiState(
   val firstPinCandidate: String = "",
   val pinError: PinError = PinError.NONE,
   val isChangingPin: Boolean = false,
-  val selectedTab: VaultTab = VaultTab.FILES,
+  val selectedTab: VaultTab = VaultTab.CLOUD,
   val items: List<VaultItem> = emptyList(),
   val selectedCategory: VaultCategory? = null,
   val storageStats: VaultStorageStats = VaultStorageStats(0L, 0L),
@@ -64,7 +65,7 @@ class VaultViewModel(
   private val restoredTab =
     savedStateHandle.get<String>(STATE_VAULT_SELECTED_TAB)?.let { name ->
       runCatching { VaultTab.valueOf(name) }.getOrNull()
-    } ?: VaultTab.FILES
+    } ?: VaultTab.CLOUD
 
   private val _uiState =
     MutableStateFlow(

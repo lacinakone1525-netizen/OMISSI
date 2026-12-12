@@ -30,7 +30,7 @@ class WebAppViewModel(
   private val restoredVaultTab =
     savedStateHandle.get<String>(STATE_VAULT_TAB)?.let { name ->
       runCatching { VaultTab.valueOf(name) }.getOrNull()
-    } ?: VaultTab.FILES
+    } ?: VaultTab.CLOUD
 
   private val _uiState =
     MutableStateFlow(
@@ -210,7 +210,7 @@ class WebAppViewModel(
     _uiState.update { state -> state.copy(isDesktopMode = next) }
   }
 
-  fun openVaultMode(initialTab: VaultTab = VaultTab.FILES) {
+  fun openVaultMode(initialTab: VaultTab = VaultTab.CLOUD) {
     savedStateHandle[STATE_VAULT_MODE] = true
     savedStateHandle[STATE_VAULT_TAB] = initialTab.name
     _uiState.update { state -> state.copy(isVaultMode = true, requestedVaultTab = initialTab) }

@@ -164,7 +164,7 @@ fun BasbousaAppScreen(
               view.reload()
             }
           },
-          onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
+          onOpenVault = { viewModel.openVaultMode(VaultTab.CLOUD) },
           onOpenApps = { viewModel.openVaultMode(VaultTab.APPS) },
           onOpenOptions = { showOptionsSheet = true },
         )
@@ -246,7 +246,7 @@ fun BasbousaAppScreen(
       FloatingRestoreBarPill(
         visible = uiState.isImmersiveMode && !uiState.showInitialSplash && !uiState.isVaultMode,
         onRestore = { viewModel.setImmersiveMode(false) },
-        onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
+        onOpenVault = { viewModel.openVaultMode(VaultTab.CLOUD) },
         modifier = Modifier.align(Alignment.BottomEnd),
       )
 
@@ -278,6 +278,7 @@ fun BasbousaAppScreen(
       currentUrl = uiState.currentUrl,
       isImmersiveMode = uiState.isImmersiveMode,
       isDesktopMode = uiState.isDesktopMode,
+      onOpenCloud = { viewModel.openVaultMode(VaultTab.CLOUD) },
       onOpenVault = { viewModel.openVaultMode(VaultTab.FILES) },
       onCheckUpdates = {
         scope.launch {

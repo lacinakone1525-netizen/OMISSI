@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -500,6 +501,7 @@ fun SiteOptionsSheet(
   currentUrl: String,
   isImmersiveMode: Boolean,
   isDesktopMode: Boolean,
+  onOpenCloud: () -> Unit,
   onOpenVault: () -> Unit,
   onCheckUpdates: () -> Unit,
   onToggleImmersive: () -> Unit,
@@ -537,6 +539,16 @@ fun SiteOptionsSheet(
       Spacer(modifier = Modifier.height(16.dp))
       HorizontalDivider()
       Spacer(modifier = Modifier.height(8.dp))
+
+      SheetActionItem(
+        icon = Icons.Filled.Cloud,
+        label = stringResource(R.string.cloud_sheet_open_cloud),
+        onClick = {
+          onDismiss()
+          onOpenCloud()
+        },
+        testTag = "sheet_open_cloud_button",
+      )
 
       SheetActionItem(
         icon = Icons.Filled.Lock,

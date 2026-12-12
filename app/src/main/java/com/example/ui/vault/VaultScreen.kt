@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
@@ -115,6 +116,7 @@ fun VaultScreen(
   val context = LocalContext.current
   var pendingSafExportItem by remember { mutableStateOf<VaultItem?>(null) }
   var pendingDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
+  var cloudUsedBytes by remember { mutableStateOf(0L) }
   var biometricAvailable by remember(context) { mutableStateOf(canUseBiometricUnlock(context)) }
 
   LaunchedEffect(initialTab) {
@@ -325,8 +327,14 @@ fun VaultScreen(
               style = MaterialTheme.typography.titleLarge,
               color = Color.White,
             )
+            val headerSubtitle =
+              if (uiState.selectedTab == VaultTab.CLOUD) {
+                stringResource(R.string.cloud_subtitle)
+              } else {
+                stringResource(R.string.vault_subtitle)
+              }
             Text(
-              text = "${stringResource(R.string.vault_subtitle)} · v${BuildConfig.VERSION_NAME}",
+              text = "$headerSubtitle · v${BuildConfig.VERSION_NAME}",
               style = MaterialTheme.typography.labelMedium,
               color = Color.White.copy(alpha = 0.72f),
               maxLines = 1,
@@ -395,7 +403,9 @@ fun VaultScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              imageVector = Icons.Filled.AllInclusive,
+              imageVector =
+                if (uiState.selectedTab == VaultTab.CLOUD) Icons.Filled.Cloud
+                else Icons.Filled.AllInclusive,
               contentDescription = null,
               tint = AmberGold,
               modifier = Modifier.size(18.dp),
@@ -403,11 +413,18 @@ fun VaultScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
               text =
-                stringResource(
-                  R.string.vault_storage_used_format,
-                  Formatter.formatShortFileSize(context, uiState.storageStats.vaultUsedBytes),
-                  Formatter.formatShortFileSize(context, uiState.storageStats.deviceAvailableBytes),
-                ),
+                if (uiState.selectedTab == VaultTab.CLOUD) {
+                  stringResource(
+                    R.string.cloud_storage_banner,
+                    Formatter.formatShortFileSize(context, cloudUsedBytes),
+                  )
+                } else {
+                  stringResource(
+                    R.string.vault_storage_used_format,
+                    Formatter.formatShortFileSize(context, uiState.storageStats.vaultUsedBytes),
+                    Formatter.formatShortFileSize(context, uiState.storageStats.deviceAvailableBytes),
+                  )
+                },
               style = MaterialTheme.typography.labelMedium,
               color = Color.White,
             )
@@ -416,9 +433,17 @@ fun VaultScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          VaultHeaderTabPill(
+            icon = Icons.Filled.Cloud,
+            label = stringResource(R.string.vault_tab_cloud),
+            selected = uiState.selectedTab == VaultTab.CLOUD,
+            onClick = { viewModel.selectTab(VaultTab.CLOUD) },
+            testTag = "vault_tab_cloud",
+            modifier = Modifier.weight(1f),
+          )
           VaultHeaderTabPill(
             icon = Icons.Filled.Folder,
             label = stringResource(R.string.vault_tab_files),
@@ -439,7 +464,13 @@ fun VaultScreen(
       }
     }
 
-    if (uiState.selectedTab == VaultTab.APPS) {
+    if (uiState.selectedTab == VaultTab.CLOUD) {
+      CloudVaultSection(
+        onShowMessage = onShowMessage,
+        onCloudUsageChanged = { cloudUsedBytes = it },
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+      )
+    } else if (uiState.selectedTab == VaultTab.APPS) {
       VaultAppsSection(
         apps = uiState.installedApps,
         pinnedPackages = uiState.pinnedPackages,
@@ -1056,12 +1087,12 @@ private fun VaultHeaderTabPill(
         .testTag(testTag),
   ) {
     Row(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+      modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
       horizontalArrangement = Arrangement.Center,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(modifier = Modifier.width(6.dp))
+      Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(modifier = Modifier.width(4.dp))
       Text(
         text = label,
         style = MaterialTheme.typography.labelLarge,
