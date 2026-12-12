@@ -538,25 +538,32 @@ fun VaultScreen(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
               )
             }.onFailure {
-              runCatching { fallbackContentPickerLauncher.launch("image/*") }
+              runCatching { filePickerLauncher.launch(arrayOf("image/*", "video/*")) }
                 .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
             }
           } else {
-            val mediaIntent =
-              Intent(Intent.ACTION_GET_CONTENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-              }
-            val openedChooser =
+            val openedSaf =
               runCatching {
-                chooserPickerLauncher.launch(Intent.createChooser(mediaIntent, chooserTitle))
+                filePickerLauncher.launch(arrayOf("image/*", "video/*"))
                 true
               }.getOrDefault(false)
-            if (!openedChooser) {
-              runCatching { fallbackContentPickerLauncher.launch("image/*") }
-                .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+            if (!openedSaf) {
+              val mediaIntent =
+                Intent(Intent.ACTION_GET_CONTENT).apply {
+                  addCategory(Intent.CATEGORY_OPENABLE)
+                  type = "image/*"
+                  putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                  putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+              val openedChooser =
+                runCatching {
+                  chooserPickerLauncher.launch(Intent.createChooser(mediaIntent, chooserTitle))
+                  true
+                }.getOrDefault(false)
+              if (!openedChooser) {
+                runCatching { fallbackContentPickerLauncher.launch("image/*") }
+                  .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+              }
             }
           }
         },
@@ -580,25 +587,25 @@ fun VaultScreen(
 
       OutlinedButton(
         onClick = {
-          val allFilesIntent =
-            Intent(Intent.ACTION_GET_CONTENT).apply {
-              addCategory(Intent.CATEGORY_OPENABLE)
-              type = "*/*"
-              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
-          val openedChooser =
+          val openedSaf =
             runCatching {
-              chooserPickerLauncher.launch(Intent.createChooser(allFilesIntent, chooserTitle))
+              filePickerLauncher.launch(arrayOf("*/*"))
               true
             }.getOrDefault(false)
-          if (!openedChooser) {
-            val openedDirect =
+          if (!openedSaf) {
+            val allFilesIntent =
+              Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+              }
+            val openedChooser =
               runCatching {
-                fallbackContentPickerLauncher.launch("*/*")
+                chooserPickerLauncher.launch(Intent.createChooser(allFilesIntent, chooserTitle))
                 true
               }.getOrDefault(false)
-            if (!openedDirect) {
-              runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
+            if (!openedChooser) {
+              runCatching { fallbackContentPickerLauncher.launch("*/*") }
                 .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
             }
           }

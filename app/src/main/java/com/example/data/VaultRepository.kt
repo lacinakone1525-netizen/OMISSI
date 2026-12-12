@@ -7,10 +7,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.util.Log
 import com.example.ui.components.resolveMimeType
 import java.io.File
 import java.io.FileInputStream
@@ -123,6 +125,10 @@ class VaultRepository(context: Context) {
   }
 
   private fun pickBestVaultRoot(): File {
+    val internalFree = runCatching { StatFs(vaultDir.absolutePath).availableBytes }.getOrDefault(0L)
+    if (internalFree >= 50L * 1024L * 1024L) {
+      return vaultDir
+    }
     val roots = availableVaultRoots()
     return roots.maxByOrNull { root ->
       runCatching { StatFs(root.absolutePath).availableBytes }.getOrDefault(0L)
@@ -209,27 +215,40 @@ class VaultRepository(context: Context) {
       val updatedList =
         mutex.withLock {
           val current = readIndexLocked().toMutableList()
-          val targetRoot = pickBestVaultRoot()
+          val preferredRoot = pickBestVaultRoot()
           for (uri in uris) {
             val rawName = queryDisplayName(uri) ?: "fichier_${System.currentTimeMillis()}"
             val rawMime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
             val resolvedMime = resolveMimeType(rawName, rawMime)
             val category = categoryForMime(resolvedMime, rawName)
             val id = UUID.randomUUID().toString()
-            val ext = rawName.substringAfterLast('.', "").lowercase()
+            val rawExt =
+              if (rawName.contains('.')) rawName.substringAfterLast('.', "") else ""
+            val ext = rawExt.lowercase().filter { it.isLetterOrDigit() }.take(8)
             val baseFileName = if (ext.isNotBlank()) "$id.$ext" else id
-            val destFile = File(targetRoot, baseFileName)
-            val storedName =
+
+            val targetRoot =
+              if (preferredRoot.absolutePath != vaultDir.absolutePath) preferredRoot else vaultDir
+            var destFile = File(targetRoot, baseFileName)
+            var storedName =
               if (targetRoot.absolutePath == vaultDir.absolutePath) baseFileName
               else destFile.absolutePath
 
             val copiedBytes =
               runCatching {
-                resolver.openInputStream(uri)?.use { input ->
-                  FileOutputStream(destFile).use { output ->
+                openUriInputStream(uri)?.use { input ->
+                  val outStream =
+                    runCatching { FileOutputStream(destFile) }.getOrElse {
+                      destFile = File(vaultDir, baseFileName)
+                      storedName = baseFileName
+                      FileOutputStream(destFile)
+                    }
+                  outStream.use { output ->
                     input.copyTo(output, bufferSize = 65_536)
                   }
                 } ?: -1L
+              }.onFailure { err ->
+                Log.w("VaultRepository", "Failed to import uri=$uri", err)
               }.getOrDefault(-1L)
 
             if (copiedBytes >= 0L && destFile.exists()) {
@@ -310,6 +329,26 @@ class VaultRepository(context: Context) {
         true
       }.getOrDefault(false)
     }
+
+  private fun openUriInputStream(uri: Uri): java.io.InputStream? {
+    val resolver = appContext.contentResolver
+    if (uri.scheme.equals("file", ignoreCase = true)) {
+      val path = uri.path
+      if (!path.isNullOrBlank()) {
+        val file = File(path)
+        if (file.exists() && file.canRead()) {
+          return runCatching { FileInputStream(file) }.getOrNull()
+        }
+      }
+    }
+    runCatching { resolver.openInputStream(uri) }.getOrNull()?.let { return it }
+    runCatching { resolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }
+      .getOrNull()?.let { return it }
+    runCatching {
+      resolver.openFileDescriptor(uri, "r")?.let { ParcelFileDescriptor.AutoCloseInputStream(it) }
+    }.getOrNull()?.let { return it }
+    return null
+  }
 
   private fun queryDisplayName(uri: Uri): String? {
     return runCatching {
