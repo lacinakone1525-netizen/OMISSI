@@ -1,6 +1,6 @@
 {
   "name": "Remix OMISSI",
-  "description": "Application Android OMISSI pour funny-basbousa-07e6fd.netlify.app",
+  "description": "A-pplication Android OMISSI pour funny-basbousa-07e6fd.netlify.app",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

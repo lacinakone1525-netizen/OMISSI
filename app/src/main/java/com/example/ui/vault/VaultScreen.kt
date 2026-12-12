@@ -1,6 +1,9 @@
 package com.example.ui.vault
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -160,6 +164,29 @@ fun VaultScreen(
   val filePickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
       importUrisSafe(uris)
+    }
+
+  val chooserPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+      val data = result.data ?: return@rememberLauncherForActivityResult
+      val picked = buildList {
+        val clip = data.clipData
+        if (clip != null && clip.itemCount > 0) {
+          for (i in 0 until clip.itemCount) {
+            clip.getItemAt(i).uri?.let { add(it) }
+          }
+        }
+        data.data?.let { singleUri ->
+          if (!contains(singleUri)) add(singleUri)
+        }
+        data.dataString?.let { raw ->
+          runCatching { Uri.parse(raw) }.getOrNull()?.let { parsed ->
+            if (!contains(parsed)) add(parsed)
+          }
+        }
+      }
+      importUrisSafe(picked)
     }
 
   val fallbackContentPickerLauncher =
@@ -365,7 +392,7 @@ fun VaultScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              imageVector = Icons.Outlined.Storage,
+              imageVector = Icons.Filled.AllInclusive,
               contentDescription = null,
               tint = AmberGold,
               modifier = Modifier.size(18.dp),
@@ -495,6 +522,7 @@ fun VaultScreen(
       }
     }
 
+    val chooserTitle = context.getString(R.string.file_chooser_title)
     Row(
       modifier =
         Modifier
@@ -504,16 +532,36 @@ fun VaultScreen(
     ) {
       Button(
         onClick = {
-          runCatching {
-            mediaPickerLauncher.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-            )
-          }.onFailure {
-            runCatching { fallbackContentPickerLauncher.launch("image/*") }
-              .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+              mediaPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+              )
+            }.onFailure {
+              runCatching { fallbackContentPickerLauncher.launch("image/*") }
+                .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+            }
+          } else {
+            val mediaIntent =
+              Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+              }
+            val openedChooser =
+              runCatching {
+                chooserPickerLauncher.launch(Intent.createChooser(mediaIntent, chooserTitle))
+                true
+              }.getOrDefault(false)
+            if (!openedChooser) {
+              runCatching { fallbackContentPickerLauncher.launch("image/*") }
+                .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+            }
           }
         },
         enabled = !uiState.isImporting,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         colors =
           ButtonDefaults.buttonColors(
             containerColor = MidnightNavy,
@@ -532,16 +580,31 @@ fun VaultScreen(
 
       OutlinedButton(
         onClick = {
-          runCatching {
-            filePickerLauncher.launch(
-              arrayOf("audio/*", "video/*", "image/*", "application/pdf", "*/*")
-            )
-          }.onFailure {
-            runCatching { fallbackContentPickerLauncher.launch("*/*") }
-              .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+          val allFilesIntent =
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+              addCategory(Intent.CATEGORY_OPENABLE)
+              type = "*/*"
+              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+          val openedChooser =
+            runCatching {
+              chooserPickerLauncher.launch(Intent.createChooser(allFilesIntent, chooserTitle))
+              true
+            }.getOrDefault(false)
+          if (!openedChooser) {
+            val openedDirect =
+              runCatching {
+                fallbackContentPickerLauncher.launch("*/*")
+                true
+              }.getOrDefault(false)
+            if (!openedDirect) {
+              runCatching { filePickerLauncher.launch(arrayOf("*/*")) }
+                .onFailure { onShowMessage(context.getString(R.string.vault_import_error)) }
+            }
           }
         },
         enabled = !uiState.isImporting,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         modifier = Modifier.weight(1f).height(50.dp).testTag("vault_add_files_button"),
       ) {
         Icon(imageVector = Icons.Outlined.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))

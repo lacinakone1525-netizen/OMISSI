@@ -103,7 +103,44 @@ class VaultRepository(context: Context) {
     return Base64.encodeToString(bytes, Base64.NO_WRAP)
   }
 
-  fun resolveFile(item: VaultItem): File = File(vaultDir, item.storedFileName)
+  private fun availableVaultRoots(): List<File> {
+    val roots = mutableListOf(vaultDir)
+    runCatching {
+      appContext.getExternalFilesDirs(null).forEach { externalRoot ->
+        if (externalRoot != null && externalRoot.canWrite()) {
+          val extVault = File(externalRoot, VAULT_DIR_NAME)
+          if (extVault.exists() || extVault.mkdirs()) {
+            val noMedia = File(extVault, ".nomedia")
+            if (!noMedia.exists()) runCatching { noMedia.createNewFile() }
+            if (roots.none { it.absolutePath == extVault.absolutePath }) {
+              roots.add(extVault)
+            }
+          }
+        }
+      }
+    }
+    return roots
+  }
+
+  private fun pickBestVaultRoot(): File {
+    val roots = availableVaultRoots()
+    return roots.maxByOrNull { root ->
+      runCatching { StatFs(root.absolutePath).availableBytes }.getOrDefault(0L)
+    } ?: vaultDir
+  }
+
+  fun resolveFile(item: VaultItem): File {
+    val raw = item.storedFileName
+    if (raw.startsWith(File.separator)) {
+      val candidate = File(raw)
+      if (candidate.exists()) return candidate
+    }
+    availableVaultRoots().forEach { root ->
+      val candidate = File(root, File(raw).name)
+      if (candidate.exists()) return candidate
+    }
+    return File(vaultDir, raw)
+  }
 
   suspend fun loadItems(): List<VaultItem> =
     withContext(Dispatchers.IO) {
@@ -115,9 +152,17 @@ class VaultRepository(context: Context) {
   suspend fun getStorageStats(items: List<VaultItem>): VaultStorageStats =
     withContext(Dispatchers.IO) {
       val used = items.sumOf { it.sizeBytes }
-      val available =
-        runCatching { StatFs(vaultDir.absolutePath).availableBytes }.getOrDefault(0L)
-      VaultStorageStats(vaultUsedBytes = used, deviceAvailableBytes = available)
+      val distinctVolumesAvailable =
+        availableVaultRoots()
+          .mapNotNull { root ->
+            runCatching {
+              val stat = StatFs(root.absolutePath)
+              stat.totalBytes to stat.availableBytes
+            }.getOrNull()
+          }
+          .distinctBy { (total, _) -> total / (1024L * 1024L) }
+          .sumOf { (_, avail) -> avail }
+      VaultStorageStats(vaultUsedBytes = used, deviceAvailableBytes = distinctVolumesAvailable)
     }
 
   fun getPinnedAppPackages(): Set<String> {
@@ -164,6 +209,7 @@ class VaultRepository(context: Context) {
       val updatedList =
         mutex.withLock {
           val current = readIndexLocked().toMutableList()
+          val targetRoot = pickBestVaultRoot()
           for (uri in uris) {
             val rawName = queryDisplayName(uri) ?: "fichier_${System.currentTimeMillis()}"
             val rawMime = runCatching { resolver.getType(uri) }.getOrNull().orEmpty()
@@ -171,14 +217,17 @@ class VaultRepository(context: Context) {
             val category = categoryForMime(resolvedMime, rawName)
             val id = UUID.randomUUID().toString()
             val ext = rawName.substringAfterLast('.', "").lowercase()
-            val storedName = if (ext.isNotBlank()) "$id.$ext" else id
-            val destFile = File(vaultDir, storedName)
+            val baseFileName = if (ext.isNotBlank()) "$id.$ext" else id
+            val destFile = File(targetRoot, baseFileName)
+            val storedName =
+              if (targetRoot.absolutePath == vaultDir.absolutePath) baseFileName
+              else destFile.absolutePath
 
             val copiedBytes =
               runCatching {
                 resolver.openInputStream(uri)?.use { input ->
                   FileOutputStream(destFile).use { output ->
-                    input.copyTo(output, bufferSize = 8192)
+                    input.copyTo(output, bufferSize = 65_536)
                   }
                 } ?: -1L
               }.getOrDefault(-1L)
